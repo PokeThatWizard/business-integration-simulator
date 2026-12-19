@@ -1,0 +1,186 @@
+# Engineering Strategy
+
+**Status:** Agreed engineering direction; implementation details evolve with each release.
+
+This document describes a Rust-adapted approach to reliable software development, inspired by [TigerStyle](https://github.com/tigerbeetle/tigerbeetle/blob/main/docs/TIGER_STYLE.md) and TigerBeetle's [deterministic simulation testing](https://github.com/tigerbeetle/tigerbeetle/blob/main/docs/internals/vopr.md). It is designed for Rust Mock Server, but its principles can also be applied to workflow engines, job schedulers, integration services and other stateful applications.
+
+## 1. Engineering philosophy
+
+Build systems that are straightforward to reason about, verify and extend. The order of priorities is:
+
+1. **Correctness and safety.** The system must preserve its defined behavior, including when inputs, timing or dependencies fail.
+2. **Predictability and simplicity.** A developer should be able to explain how the system reaches a result and reproduce it.
+3. **Efficiency.** Resource usage and performance matter, but optimization should preserve correctness and be justified by measurements.
+4. **Developer experience.** Clear errors, useful documentation, focused abstractions and understandable code make the first three goals easier to sustain.
+
+These are adapted principles, not a literal transcription of TigerStyle. For example, we will not impose static allocation of all memory at startup: the simulator needs dynamically created instances, configurations and records. Rust's ownership, type system and standard error-handling conventions should be used in ways appropriate to this application.
+
+## 2. Design before implementation
+
+For each substantial feature, document:
+
+- The behavior and its observable contract.
+- The state it owns, inputs it accepts and outputs it produces.
+- The properties that must always hold (invariants).
+- The expected failure behavior and relevant boundary cases.
+- How behavior will be verified and reproduced.
+- Known trade-offs, assumptions and unresolved questions.
+
+Start with the smallest design that satisfies the current release and preserves useful architectural boundaries for later releases. Avoid abstractions without a concrete use case. Significant decisions and changes in behavior should be recorded with their rationale.
+
+## 3. Rust implementation principles
+
+| Principle | Application |
+|---|---|
+| Explicit types | Represent meaningful distinctions with structs and enums where practical, rather than loosely interpreted strings or flags. |
+| Defined ownership | Make it clear which component owns mutable data and which operations may change it. |
+| Explicit errors | Model expected failures with recoverable results and clear diagnostics. Malformed requests or invalid configuration must not cause a process panic. |
+| Small, understandable functions | Separate distinct responsibilities and keep control flow comprehensible. Preserve cohesion rather than splitting solely to satisfy an arbitrary line limit. |
+| Predictable state transitions | Centralize related mutations; avoid hidden changes through unrelated components. |
+| Controlled side effects | Keep HTTP, time, external I/O and other effects at identifiable boundaries. |
+| Bounded resources | Define appropriate limits for request size, history, concurrent instances and scheduled work as those capabilities are introduced. |
+| Safe by default | Prefer safe Rust. Any necessary unsafe code needs a clear justification, documented assumptions and focused verification. |
+
+Use assertions to express internal assumptions that should be guaranteed by correct code; use ordinary validation and error handling for failures that can reasonably occur at runtime. An assertion is evidence that a specific property was checked, not proof that the complete system is correct.
+
+## 4. Deterministic core, controlled environment
+
+Determinism means that a specific configuration, initial state, ordered input sequence and controlled dependency behavior produce reproducible outputs and state transitions.
+
+Separate the decision-making core from environmental effects. The normal runtime and testing harness should exercise the same implementation of the decision-making logic.
+
+```mermaid
+flowchart TD
+    H["HTTP runtime or test harness"] --> I["Normalized input events"]
+    I --> E["Rule and workflow engine"]
+    C["Clock and controlled identifiers"] --> E
+    E --> S["Instance state"]
+    E --> O["Result and requested effects"]
+    O --> P["Runtime or test effect adapter"]
+    P --> I
+```
+
+The diagram describes the target architecture. The initial stateless release does not need every adapter or a full scheduler.
+
+Introduce controlled dependencies as they become relevant:
+
+| Dependency | Production behavior | Deterministic test behavior |
+|---|---|---|
+| Time | System clock or configured simulation clock | Manually advanced clock with a known starting point |
+| Generated identifiers and randomness | Defined runtime generation | Explicitly controlled sequence or seeded generator |
+| HTTP and webhooks | Actual requests and outbound delivery | Controlled input events and recorded or simulated delivery results |
+| Scheduling | Runtime execution of due actions | Defined event order, including ties at the same timestamp |
+| Storage | Instance-owned runtime storage | Known starting contents and inspectable resulting state |
+
+Use explicit ordering when it matters. For example, equal-priority rules have a documented tie-breaker, and simultaneous scheduled events need defined ordering or a documented set of allowed outcomes. Test isolation requires each instance to have its own state and any relevant controlled dependencies.
+
+The simulator can control **its own** clock and effects. It cannot guarantee deterministic execution of another application or an uncontrolled network. A deterministic test harness should supply those inputs explicitly when testing the engine itself.
+
+## 5. Invariants
+
+Invariants are properties that must hold regardless of which valid sequence of operations leads to the current state. They turn architectural expectations into concrete review and testing targets.
+
+| Simulator invariant | How to exercise it |
+|---|---|
+| A rule's precedence is deterministic. | Generate requests matching overlapping rules and verify priority and declaration-order behavior. |
+| Missing or non-matching routes behave as documented. | Exercise unknown paths, methods and match conditions. |
+| Instance state never leaks across instances. | Interleave writes, reads, resets and deletions between independent instances. |
+| Reset restores the configured initial state. | Mutate data and counters, reset, then compare with a fresh instance. |
+| Work scheduled before a reset cannot mutate the reset instance. | Reset immediately before and at the point where a scheduled event becomes due. |
+| Deleted instances cannot continue executing actions or accept new simulation requests. | Delete during pending work and verify the defined cleanup behavior. |
+| Clock and scheduling semantics are consistent. | Advance virtual time with multiple pending events and verify defined execution order and outcomes. |
+| Invalid configuration is rejected before use. | Generate malformed and internally inconsistent configurations; verify actionable errors. |
+| A contract warning alone does not override configured behavior in warning mode. | Exercise requests that violate the imported API contract but still match configured rules. |
+
+These are progressively implemented invariants. Each becomes a release requirement when its capability becomes available. New features must define additional invariants and identify interactions with existing ones.
+
+## 6. Layered verification
+
+Use complementary tests rather than relying on any single testing technique.
+
+| Layer | What it establishes |
+|---|---|
+| Unit tests | Focused behavior of parsing, rule evaluation, transformations and state operations. |
+| Integration tests | The public HTTP and management interfaces behave correctly when real components are assembled. |
+| Regression fixtures | Previously supported configurations and scenarios retain their documented behavior, unless an intentional change is documented. |
+| Property-based tests | Generated inputs or operation sequences satisfy defined properties, including unusual combinations and boundaries. |
+| Model-based tests | Where worthwhile, compare the engine against a simpler independent reference model of expected behavior. |
+| Deterministic simulation tests | Run the real core through controlled event sequences, time changes and injected faults, checking invariants throughout execution. |
+
+For each layer, include meaningful success and failure cases. Test the public contract and important state transitions rather than mirroring incidental implementation details.
+
+Property-based and simulation testing are valuable for discovering interactions a fixed example may miss. They do not establish that all possible bugs have been eliminated. Clear designs, code review, ordinary regression tests and inspection of failures remain necessary.
+
+### Example: reset during asynchronous processing
+
+1. Start an instance from a known reporting scenario and submit a report.
+2. Schedule a future receipt.
+3. Reset the instance before the receipt becomes available.
+4. Advance its simulated clock.
+5. Verify the reset state, verify that the obsolete action cannot mutate it, and verify another instance is unaffected.
+
+Repeat with generated delays, event ordering, report identifiers and operation sequences. When a failure is found, preserve the smallest useful reproduction and add it to the regression suite.
+
+## 7. Reproducible failures and regression discipline
+
+For seeded or generated tests, capture enough information to replay a failure:
+
+- Source revision and relevant tool/dependency versions.
+- Scenario configuration and initial state, or an exact reference to them.
+- Random seed where used.
+- Ordered input events, controlled clock and scheduling decisions where necessary.
+- Failed invariant or expected versus actual result.
+
+A seed alone is insufficient if code, generator behavior or inputs change. Prefer an explicit minimized case or a stable test fixture when preserving a bug for future releases.
+
+When fixing a defect:
+
+1. Reproduce the failure.
+2. Determine its cause and the violated contract.
+3. Add a meaningful regression case when practical.
+4. Implement the fix.
+5. Verify the reproduction and affected earlier behavior.
+6. Document any intentional change to the public contract.
+
+Do not weaken an existing test solely to make a new implementation pass. If expected behavior legitimately changes, record the reason and revise the expectation deliberately.
+
+## 8. Progressive rollout and release checks
+
+Introduce the strategy incrementally so engineering discipline supports the project without creating unnecessary infrastructure.
+
+| Milestone | Verification focus |
+|---|---|
+| v0.1 | Define rule-matching and configuration invariants. Use deterministic inputs, examples, formatting, Clippy, unit and HTTP integration tests. Establish a regression fixture structure. Exercise generated matching cases if useful. |
+| v0.2 | Add state and lifecycle invariants, instance isolation tests, interleaved operations, deterministic identifier generation and reset checks. |
+| v0.3 | Add the controlled clock, deterministic scheduling and event harness. Exercise seeded sequences, failure injection, workflow replay and reset races against the real core. |
+| v0.4 | Add OpenAPI import/validation fixtures and verify compatibility with existing scenario behavior. |
+| v0.5 onward | Verify GUI operations against the same management API contracts, and add relevant tests for each new capability. |
+
+Every release runs the applicable earlier regression suite in addition to its new tests. Use fast, deterministic checks during routine development and CI. Introduce larger seeded simulation campaigns as the engine gains meaningful state and concurrency. The exact test runner, property-testing library, CI platform, seed budget and scheduling strategy are implementation decisions.
+
+Performance checks should measure relevant workloads when a performance requirement or bottleneck is identified; do not make unsupported performance claims.
+
+## 9. Development and teaching workflow
+
+### Version control and release traceability
+
+Use Git from the beginning of the project. Make focused, understandable commits that preserve implementation changes with their relevant tests, examples and documentation. Use feature branches when useful, keep the main branch in a verifiable state, and tag each verified release. Retain the source revision alongside deterministic failure reproductions so developers can reproduce the relevant implementation. Track dependency manifests and the application's lockfile; exclude local secrets and unnecessary generated artifacts according to a documented ignore policy.
+
+The primary Rust Engineer agent follows this strategy when implementing and reviewing changes. Its architecture and release-review skills check decisions against invariants and verify that the necessary tests and documentation exist.
+
+The Rust Mentor skill can use real implementation choices to explain why an invariant exists, how ownership helps enforce it, where control flow or side effects matter, and how a test demonstrates the contract. Teaching takes place on request or at meaningful milestones.
+
+For an open-source contributor, the implementation strategy should make it possible to independently understand a feature, reproduce a known failure, run the relevant checks and make an informed change. Documentation, examples and test fixtures belong in version control with the implementation.
+
+## 10. Adapting the approach to other systems
+
+Other stateful applications can reuse this approach by identifying their own transition boundaries, observable contracts and invalid states. A job scheduler may focus on preventing duplicate execution; a message processor may focus on ordering and retries; a storage layer may focus on consistency and recovery.
+
+The reusable pattern is to make state and effects explicit, define properties worth preserving, control nondeterministic inputs in tests, and turn discovered failures into reproducible regression cases. Adapt the details to the application's risk, performance needs and development cost.
+
+## References and attribution
+
+- [TigerStyle](https://github.com/tigerbeetle/tigerbeetle/blob/main/docs/TIGER_STYLE.md) — inspiration for explicit safety principles, simplicity and disciplined engineering.
+- [TigerBeetle: deterministic simulation testing (VOPR)](https://github.com/tigerbeetle/tigerbeetle/blob/main/docs/internals/vopr.md) — inspiration for controlled environments, seeded replay, assertions and state checkers.
+
+This is an independently developed adaptation for a Rust application, not an official TigerBeetle methodology or an assertion of equivalent reliability.
