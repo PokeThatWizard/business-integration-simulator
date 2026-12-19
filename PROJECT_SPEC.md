@@ -1,7 +1,7 @@
 # Business Integration Simulator — Project Specification
 
 **Planning baseline:** 2026-12-19  
-**Status:** v0.1 standalone implementation under review. Later milestones remain planned.
+**Status:** v0.1 standalone and Docker implementations under review. Later milestones remain planned.
 
 **Project identity:** Independent Rust open-source simulator. ETRM is the initial reference domain, not a dependency of the engine.
 
@@ -198,7 +198,7 @@ Keep imported contracts distinct from custom behavior definitions so updating a 
 
 ### 5.7 Deployment and extensions
 
-The intended deployment is a standalone executable, with a container image for repeatable CI and local use. An external database is not needed initially. The simulator targets local development, disposable CI runs and eventually shared environments.
+v0.1 supports a standalone executable and a Linux container image for local and CI use. Both execute the same validated scenario. The Docker image includes a synthetic scenario and accepts a read-only configuration mount. An external database is not needed initially. The simulator targets local development, disposable CI runs and eventually shared environments.
 
 For shared deployment, management access, instance authorization, resource limits and log retention require explicit decisions. Configured mock authentication is different from protecting the management API itself.
 
@@ -297,7 +297,7 @@ Versions below are proposed milestones, not promises of release dates. Each has 
 
 | Version | Deliverable | Acceptance criteria |
 |---|---|---|
-| v0.1 | Standalone stateless REST engine with validated YAML, method, path, header, query and JSON body matching, priority, fallback and static responses. | Multiple routes and rules use an ordered `actions` list with exactly one `respond` action. Matching and precedence are predictable. Invalid configuration fails with useful diagnostics. Unmatched calls produce the documented fallback. The reporting example runs locally with `bis`. |
+| v0.1 | Standalone and Docker delivery of a stateless REST engine with validated YAML, method, path, header, query and JSON body matching, priority, fallback and static responses. | Multiple routes and rules use an ordered `actions` list with exactly one `respond` action. Matching and precedence are predictable. Invalid configuration fails with useful diagnostics. Unmatched calls produce the documented fallback. The reporting example runs locally with `bis` and Docker. The non-root image accepts a mounted scenario and rejects an invalid file before serving. |
 | v0.2 | Stateful runtime and management API: isolated instances, data, dynamic responses, lifecycle, history. | Two instances of the same scenario use different URL prefixes and independent state. Create/reset/delete works through the API. Stored records can be retrieved; reset restores initial values; interactions identify the matched rule. |
 | v0.3 | Workflow engine: schedules, webhooks, counters, state conditions, manual controls, clock abstraction and virtual-time control. | The synthetic reporting example demonstrates accepted, rejected and pending receipts independently across multiple reports; batched or individual polling is possible; configured webhooks and runtime controls work; advancing virtual time releases scheduled events; a reset cannot execute an earlier generation's pending actions. |
 | v0.4 | OpenAPI import and validation. | An OpenAPI specification produces a documented, editable scaffold; custom behaviors can be added; validation violations generate history warnings without blocking by default; optional strict validation is demonstrated. |
@@ -305,7 +305,7 @@ Versions below are proposed milestones, not promises of release dates. Each has 
 | v0.6 | Visual configuration and workflow authoring. | Supported file-based configurations can be loaded, edited, validated and exported without losing supported behavior; reusable templates can seed new scenarios. Unsupported fields are surfaced rather than silently deleted. |
 | Later | Optional persistence, messaging adapters, extensible scripting, dedicated authentication helpers and additional protocols. | Scope each capability against concrete integration cases before adding it. |
 
-The Cargo package is `business-integration-simulator` and the executable is `bis`. Docker support follows the first verified standalone release. The first end-to-end stateful reference scenario is targeted for v0.3. We can revise milestones as implementation reveals dependencies. A stable v1.0 release should be defined once the core configuration and management contracts mature.
+The Cargo package is `business-integration-simulator` and the executable is `bis`. The first release includes a [Docker build and run workflow](README.md#docker). The first end-to-end stateful reference scenario is targeted for v0.3. We can revise milestones as implementation reveals dependencies. A stable v1.0 release should be defined once the core configuration and management contracts mature.
 
 ### Release gate
 

@@ -1,0 +1,11 @@
+# Send only the inputs needed to build and run the bundled example.
+**
+!Cargo.toml
+!Cargo.lock
+!src/
+src/**
+!src/*.rs
+!examples/
+examples/**
+!examples/reporting.yaml
+!LICENSE

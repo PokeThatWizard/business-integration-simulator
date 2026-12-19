@@ -150,7 +150,7 @@ Introduce the strategy incrementally so engineering discipline supports the proj
 
 | Milestone | Verification focus |
 |---|---|
-| v0.1 | Define rule-matching and configuration invariants. Use deterministic inputs, examples, formatting, Clippy, unit and HTTP integration tests. Establish a regression fixture structure. Exercise generated matching cases if useful. |
+| v0.1 | Define rule-matching and configuration invariants. Use deterministic inputs, examples, formatting, Clippy, unit and HTTP integration tests. Establish a regression fixture structure. Exercise generated matching cases if useful. Run shared HTTP cases against the Linux image, including a read-only configuration override and failed startup for malformed input. |
 | v0.2 | Add state and lifecycle invariants, instance isolation tests, interleaved operations, deterministic identifier generation and reset checks. |
 | v0.3 | Add the controlled clock, deterministic scheduling and event harness. Exercise seeded sequences, failure injection, workflow replay and reset races against the real core. |
 | v0.4 | Add OpenAPI import/validation fixtures and verify compatibility with existing scenario behavior. |

@@ -12,6 +12,9 @@ use std::{
 const EXAMPLE: &str = "examples/reporting.yaml";
 const TIMEOUT: Duration = Duration::from_secs(10);
 
+#[path = "support/docker.rs"]
+mod docker;
+
 struct Server(Child, SocketAddr);
 
 impl Drop for Server {
@@ -44,6 +47,7 @@ impl Server {
             .expect("no readiness message")
             .parse()
             .unwrap();
+        assert_eq!(server.1.ip(), std::net::Ipv4Addr::LOCALHOST);
         server
     }
 }
@@ -87,7 +91,10 @@ fn send(addr: SocketAddr, target: &str, headers: &str, body: &str) -> Response {
 #[test]
 fn reporting_is_stateless() {
     let server = Server::start(EXAMPLE);
-    let addr = server.1;
+    check_reporting(server.1);
+}
+
+fn check_reporting(addr: SocketAddr) {
     let poll = || send(addr, "GET /reports/R-001", "", "");
     assert_eq!(
         poll().json(),
@@ -162,10 +169,14 @@ fn reporting_is_stateless() {
 #[test]
 fn exact_matching_and_declaration_order() {
     let server = Server::start("tests/fixtures/matching.yaml");
+    check_matching(server.1);
+}
+
+fn check_matching(addr: SocketAddr) {
     let target = "POST /check?empty&key=a+b%2B&extra=ok";
     let header = "x-MODE: Strict\r\n";
     let body = r#"{"enabled":true,"items":[1,2]}"#;
-    let both = send(server.1, target, header, body);
+    let both = send(addr, target, header, body);
     assert_eq!(both.status, 200);
     assert_eq!(both.body, "null");
     for (headers, json) in [
@@ -174,16 +185,16 @@ fn exact_matching_and_declaration_order() {
         ("", body),
         (header, r#"{"enabled":true,"items":[2,1]}"#),
     ] {
-        let res = send(server.1, target, headers, json);
+        let res = send(addr, target, headers, json);
         assert_eq!(res.status, 204);
         assert!(res.body.is_empty());
     }
-    assert_eq!(send(server.1, "POST /check", "", "null").status, 202);
-    let miss = send(server.1, "POST /check", "", "");
+    assert_eq!(send(addr, "POST /check", "", "null").status, 202);
+    let miss = send(addr, "POST /check", "", "");
     assert_eq!(miss.status, 404);
     assert_eq!(miss.json()["error"], "no_matching_rule");
     for bad in ["%FF", "%zz", "%"] {
-        let res = send(server.1, &format!("POST /check?key={bad}"), header, body);
+        let res = send(addr, &format!("POST /check?key={bad}"), header, body);
         assert_eq!(res.status, 400);
         assert_eq!(res.json()["error"], "invalid_query");
     }
@@ -224,6 +235,17 @@ fn size_limits_include_chunked_input() {
         assert_eq!(res.status, 413);
         assert_eq!(res.json()["error"], "body_too_large");
     }
+}
+
+#[test]
+fn bind_requires_an_ipv4_address() {
+    let out = Command::new(env!("CARGO_BIN_EXE_bis"))
+        .args(["--config", EXAMPLE, "--bind", "invalid-address"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(out.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--bind"));
 }
 
 #[test]

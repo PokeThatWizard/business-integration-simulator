@@ -1,6 +1,12 @@
 use business_integration_simulator::{MAX_BYTES, app, load};
 use clap::Parser;
-use std::{fs::File, io::Read, path::PathBuf, process::ExitCode};
+use std::{
+    fs::File,
+    io::Read,
+    net::{Ipv4Addr, SocketAddrV4},
+    path::PathBuf,
+    process::ExitCode,
+};
 
 #[derive(Parser)]
 #[command(name = "bis", version, about)]
@@ -8,7 +14,10 @@ struct Args {
     /// Path to a schema 1 YAML scenario
     #[arg(long)]
     config: PathBuf,
-    /// Loopback port (0 selects an available port)
+    /// IPv4 listen address. Use 0.0.0.0 inside a container for port forwarding.
+    #[arg(long, default_value_t = Ipv4Addr::LOCALHOST)]
+    bind: Ipv4Addr,
+    /// Listen port (0 selects an available port)
     #[arg(long, default_value_t = 8080)]
     port: u16,
 }
@@ -24,9 +33,10 @@ async fn run(args: Args) -> Result<(), String> {
         eprintln!("{path}: warning: {warning}");
     }
 
-    let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, args.port))
+    let bind = SocketAddrV4::new(args.bind, args.port);
+    let listener = tokio::net::TcpListener::bind(bind)
         .await
-        .map_err(|e| format!("cannot bind 127.0.0.1:{}: {e}", args.port))?;
+        .map_err(|e| format!("cannot bind {bind}: {e}"))?;
     let address = listener.local_addr().map_err(|e| e.to_string())?;
     println!("Listening on http://{address}");
     axum::serve(listener, app(scenario))

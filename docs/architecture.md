@@ -2,7 +2,7 @@
 
 ## One package with a pure selector
 
-The [CLI](../src/main.rs) reads one bounded local file, validates it and only then binds a loopback listener. The [HTTP adapter](../src/http.rs) shares an immutable scenario through `Arc`. Each request gets fresh input data. The [engine](../src/engine.rs) selects by method and literal path, then applies conditions without performing I/O. Tests exercise the same selector as the HTTP adapter.
+The [CLI](../src/main.rs) reads one bounded local file, validates it and only then binds the configured IPv4 listener (loopback by default). The [HTTP adapter](../src/http.rs) shares an immutable scenario through `Arc`. Each request gets fresh input data. The [engine](../src/engine.rs) selects by method and literal path, then applies conditions without performing I/O. Tests exercise the same selector as the HTTP adapter.
 
 The observable contract covers the winning rule or fallback, response status and configured content. Socket timing, HTTP-generated fields and log interleaving are outside it. A bounded linear scan keeps ordering visible. Reconsider indexing only with measured workloads.
 
@@ -20,4 +20,10 @@ Use a stable descending sort by priority, including negative values and both sig
 
 Axum supplies HTTP/1 serving with Tokio's current-thread runtime. A single fallback handler keeps method decisions in the engine. The adapter limits body reads before selection and handles transport errors. The service is intended for local synthetic data. Shared deployments require further limits and access controls.
 
-The example's trade and receipt fields are opaque JSON. There is no submission store or clock. Future instance mounting belongs at the adapter boundary. State, scheduling, webhooks and Docker remain outside this milestone.
+The example's trade and receipt fields are opaque JSON. There is no submission store or clock. Future instance mounting belongs at the adapter boundary. State, scheduling and webhooks remain outside this milestone.
+
+## Docker delivery
+
+The [multi-stage Dockerfile](../Dockerfile) builds the same executable with the locked dependencies and digest-pinned Rust and Debian images. The final image runs as UID and GID 10001 with a read-only root filesystem in the documented commands. The [build context](../.dockerignore) includes the Rust source, manifests, license and bundled reporting YAML. Local scenarios stay on the host.
+
+Docker's entrypoint supplies `--bind 0.0.0.0` so port forwarding reaches the listener. The [example commands](../README.md#docker) publish on host loopback. Other containers on the same network may also reach the service. An optional read-only file mount replaces the default input at `/etc/bis/scenario.yaml`. Startup validation, route selection and error handling are shared with the standalone binary.
