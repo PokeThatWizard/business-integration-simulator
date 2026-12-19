@@ -1,7 +1,7 @@
 # Business Integration Simulator — Project Specification
 
 **Planning baseline:** 2026-12-19  
-**Status:** v0.1 standalone and Docker implementations under review. Later milestones remain planned.
+**Status:** [v0.1.0](docs/releases/v0.1.0.md) supports standalone and Docker deployment. Later milestones remain planned.
 
 **Project identity:** Independent Rust open-source simulator. ETRM is the initial reference domain, not a dependency of the engine.
 
@@ -397,4 +397,4 @@ These are implementation decisions, not blockers to the product direction. They 
 
 ## 10. Next step
 
-Review the [v0.1 acceptance evidence](docs/v0.1-design.md#implementation-and-verification-order) and verify the release revision. Keep the supported configuration reference and reporting example aligned with the executable.
+Use the [v0.1 acceptance cases](docs/v0.1-design.md#implementation-and-verification-order) as the regression baseline for v0.2. Define instance isolation, lifecycle and reset invariants before implementing stateful behavior.

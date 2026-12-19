@@ -1,6 +1,6 @@
 # Business Integration Simulator
 
-Run a local HTTP service from a YAML scenario to test an integrator without external credentials. Run `bis` directly or in Docker to serve static responses and log the selected rule. This is an unreleased development build.
+Business Integration Simulator v0.1.0 lets you test an integrator against a local HTTP service without external credentials. Run `bis` directly or in Docker to serve static responses from a YAML scenario and log the selected rule.
 
 ## Run the reporting example
 
@@ -63,6 +63,6 @@ curl -i -H "X-Test-Case: outage" "http://127.0.0.1:8080/reports/R-001?outcome=ac
 - [Architecture decisions](docs/architecture.md) and [v0.1 acceptance evidence](docs/v0.1-design.md)
 - [Product specification](PROJECT_SPEC.md) and [engineering strategy](ENGINEERING_STRATEGY.md)
 - [Contribution and release workflow](docs/contributing.md) and [Rust Engineer instructions](AGENTS.md)
-- [Changelog](CHANGELOG.md) and [draft release notes](docs/releases/v0.1.0.md)
+- [Changelog](CHANGELOG.md) and [v0.1.0 release notes](docs/releases/v0.1.0.md)
 
 Licensed under the [MIT License](LICENSE).
