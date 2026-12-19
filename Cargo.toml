@@ -1,0 +1,28 @@
+[package]
+name = "business-integration-simulator"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Local, deterministic HTTP simulations for integration tests"
+repository = "https://github.com/PokeThatWizard/business-integration-simulator"
+
+[[bin]]
+name = "bis"
+path = "src/main.rs"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+clap = { version = "4", features = ["derive"] }
+http-body-util = "0.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde-saphyr = { version = "3", default-features = false, features = ["deserialize"] }
+serde_path_to_error = "0.1"
+percent-encoding = "2"
+tokio = { version = "1", features = ["macros", "net", "rt"] }
+
+[lints.rust]
+unsafe_code = "forbid"

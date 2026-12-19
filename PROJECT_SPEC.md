@@ -1,10 +1,11 @@
 # Business Integration Simulator — Project Specification
 
 **Planning baseline:** 2026-12-19  
-**Status:** Proposed architecture and agreed product direction; no implementation yet.  
+**Status:** v0.1 standalone implementation under review. Later milestones remain planned.
+
 **Project identity:** Independent Rust open-source simulator. ETRM is the initial reference domain, not a dependency of the engine.
 
-The [v0.1 design and acceptance plan](docs/v0.1-design.md) is under discussion. Its detailed choices remain proposals until accepted. The [contribution workflow](docs/contributing.md) describes the repository and release process.
+The [v0.1 design and acceptance plan](docs/v0.1-design.md) records the agreed scope and the verification cases. The [configuration reference](docs/configuration.md) defines supported matching semantics. The [contribution workflow](docs/contributing.md) describes the repository and release process.
 
 ## 1. Purpose
 
@@ -205,7 +206,7 @@ Protocol adapters and custom script execution, if introduced, connect to the com
 
 ## 6. Configuration design (draft)
 
-YAML is the proposed initial authoring format. The configuration is a versioned declarative document interpreted by the engine, with a typed structure rather than unrestricted program execution. A Rust implementation can later expose a schema for tooling and editors.
+YAML is the initial authoring format. See the [schema 1 reference](docs/configuration.md) for implemented behavior. The configuration is a versioned declarative document interpreted by the engine, with a typed structure rather than unrestricted program execution. A Rust implementation can later expose a schema for tooling and editors.
 
 Proposed design conventions:
 
@@ -286,7 +287,7 @@ events:
           set: { validation: ACCEPTED }
 ```
 
-This example demonstrates a configuration shape across several planned releases; v0.1 will support a much smaller subset. It deliberately omits real API field names, authentication, contractual validation, batched receipt retrieval and failure cases.
+This example demonstrates a configuration shape across several planned releases; v0.1 supports a much smaller subset. It deliberately omits real API field names, authentication, contractual validation, batched receipt retrieval and failure cases.
 
 Decisions to make during configuration design: expression semantics, path matching syntax, scalar type coercion, variable scopes, action failure and transaction behavior, schema migration, template composition, and the scripting extension contract.
 
@@ -296,7 +297,7 @@ Versions below are proposed milestones, not promises of release dates. Each has 
 
 | Version | Deliverable | Acceptance criteria |
 |---|---|---|
-| v0.1 | Stateless REST engine: config loading and validation, request matching, priority/fallback, static responses. | A YAML file can define multiple routes and rules; matching and precedence are predictable; invalid configuration fails with useful diagnostics; unmatched calls produce the documented fallback. A documented example runs locally. |
+| v0.1 | Standalone stateless REST engine with validated YAML, method, path, header, query and JSON body matching, priority, fallback and static responses. | Multiple routes and rules use an ordered `actions` list with exactly one `respond` action. Matching and precedence are predictable. Invalid configuration fails with useful diagnostics. Unmatched calls produce the documented fallback. The reporting example runs locally with `bis`. |
 | v0.2 | Stateful runtime and management API: isolated instances, data, dynamic responses, lifecycle, history. | Two instances of the same scenario use different URL prefixes and independent state. Create/reset/delete works through the API. Stored records can be retrieved; reset restores initial values; interactions identify the matched rule. |
 | v0.3 | Workflow engine: schedules, webhooks, counters, state conditions, manual controls, clock abstraction and virtual-time control. | The synthetic reporting example demonstrates accepted, rejected and pending receipts independently across multiple reports; batched or individual polling is possible; configured webhooks and runtime controls work; advancing virtual time releases scheduled events; a reset cannot execute an earlier generation's pending actions. |
 | v0.4 | OpenAPI import and validation. | An OpenAPI specification produces a documented, editable scaffold; custom behaviors can be added; validation violations generate history warnings without blocking by default; optional strict validation is demonstrated. |
@@ -304,7 +305,7 @@ Versions below are proposed milestones, not promises of release dates. Each has 
 | v0.6 | Visual configuration and workflow authoring. | Supported file-based configurations can be loaded, edited, validated and exported without losing supported behavior; reusable templates can seed new scenarios. Unsupported fields are surfaced rather than silently deleted. |
 | Later | Optional persistence, messaging adapters, extensible scripting, dedicated authentication helpers and additional protocols. | Scope each capability against concrete integration cases before adding it. |
 
-The first release is intentionally useful as a simple REST mock. The first end-to-end stateful reference scenario is targeted for v0.3. We can revise milestones as implementation reveals dependencies. A stable v1.0 release should be defined once the core configuration and management contracts mature.
+The Cargo package is `business-integration-simulator` and the executable is `bis`. Docker support follows the first verified standalone release. The first end-to-end stateful reference scenario is targeted for v0.3. We can revise milestones as implementation reveals dependencies. A stable v1.0 release should be defined once the core configuration and management contracts mature.
 
 ### Release gate
 
@@ -363,7 +364,7 @@ The user prefers [Graphify](https://github.com/Graphify-Labs/graphify) for codeb
 - Use graph queries as navigation aids, verifying inferred relationships against source code and versioned documentation.
 - Avoid indexing credentials or proprietary client material. Code parsing is local; documentation analysis may use a configured model backend.
 
-The setup, graph artifact retention policy and versioning strategy will be finalized in v0.1. The simulator must remain buildable and usable without Graphify.
+The [local Graphify workflow](docs/contributing.md#graphify-for-local-navigation) uses code-only extraction and disposable ignored graphs. The simulator must remain buildable and usable without Graphify.
 
 ### Codex development approach: one agent, multiple skills
 
@@ -379,16 +380,14 @@ The primary [Rust Engineer](AGENTS.md) is responsible for implementation, projec
 
 Use the primary agent for routine work and invoke the relevant skills as needed. Introduce additional agents only when independent review, genuinely parallel tasks or isolated context provide a concrete benefit. Agent and skill configuration is development tooling, not part of the simulator's runtime.
 
-The [development tooling review](docs/contributing.md#development-tools) covers Context7, Superpowers, rust-analyzer and Rustlings. Establish automated quality checks using Rust formatting, Clippy and tests with the initial Cargo project.
+The [development tooling review](docs/contributing.md#development-tools) covers Context7, Superpowers, rust-analyzer and Rustlings. The initial Cargo project includes automated formatting, Clippy and test checks.
 
 ## 9. Decisions still open
 
 These are implementation decisions, not blockers to the product direction. They should be resolved in the relevant milestone:
 
-- Executable name, distribution channels and release automation.
-- Rust library choices and project layout after checking current primary documentation.
-- Exact configuration schema, expression language and semantics.
-- Exact route pattern, fallback/error format and rule conflict diagnostics.
+- Distribution channels and release automation.
+- Future schema evolution, expression language and dynamic path patterns.
 - How scenario definitions are registered or supplied on instance creation.
 - Concurrent mutation and scheduler ordering guarantees.
 - Interaction log retention, redaction, export and administrative access for shared deployments.
@@ -398,4 +397,4 @@ These are implementation decisions, not blockers to the product direction. They 
 
 ## 10. Next step
 
-Discuss the [v0.1 proposal](docs/v0.1-design.md), settle the schema and acceptance tests, and record the agreed decisions before creating the Rust package.
+Review the [v0.1 acceptance evidence](docs/v0.1-design.md#implementation-and-verification-order) and verify the release revision. Keep the supported configuration reference and reporting example aligned with the executable.

@@ -10,7 +10,7 @@ The initial review found a clean `main` at `3a5952f` matching [origin](https://g
 
 ## Quality checks
 
-The following checks begin with the first Cargo package. No Cargo project exists at the design stage. Select a tested stable toolchain in `rust-toolchain.toml` with rustfmt and Clippy. Use the same version locally and in CI. Record the version when reproducing a failure.
+Use the stable channel selected in [rust-toolchain.toml](../rust-toolchain.toml) with rustfmt and Clippy. Cargo.lock fixes dependency resolution. Stable can advance, so capture `rustc -Vv` and `cargo -V` with a failure and use that exact toolchain to reproduce it.
 
 ```sh
 cargo fmt --all -- --check
@@ -19,7 +19,7 @@ cargo test --locked
 cargo build --locked --release
 ```
 
-Proposed CI uses GitHub Actions on pull requests and pushes to main with read-only repository access. Run formatting and Clippy on Linux, and the test suite including the reporting example on Linux and Windows. Require a release build for a candidate. Keep tests free of external services and fixed port assumptions. The project must pass without any optional developer tools.
+[CI](../.github/workflows/ci.yml) uses GitHub Actions on pull requests and pushes to main with read-only repository access. Run formatting and Clippy on Linux, and the test suite including the reporting example on Linux and Windows. Build the release binary on both platforms. Keep tests free of external services and fixed port assumptions. The project must pass without any optional developer tools.
 
 ## Release procedure
 
@@ -39,16 +39,25 @@ Proposed CI uses GitHub Actions on pull requests and pushes to main with read-on
 | [Context7](https://github.com/upstash/context7) | Optional for finding version-specific examples. Check APIs against the locked crate's docs and compile tests. Keep queries free of project secrets. Direct docs suffice for v0.1. |
 | [Superpowers](https://github.com/obra/superpowers) | Defer installation. Its planning, test-first and review workflows overlap the project skills. Reconsider if repeated review gaps emerge. |
 | [Rustlings](https://github.com/rust-lang/rustlings) | Optional practice outside the repository. Use a relevant exercise for a learning gap after a project milestone. |
-| [Graphify](https://github.com/Graphify-Labs/graphify) | Pilot once there is a Rust call path to trace. Keep the CLI and its generated data out of Cargo and CI. |
+| [Graphify](https://github.com/Graphify-Labs/graphify) | Use the local CLI for code navigation. Keep the CLI and its generated data out of Cargo and CI. |
 
 The initial Windows review found stable Rust and Cargo 1.100.1, rustfmt and Clippy installed. rust-analyzer was absent from rustup's installed component list. Graphify was absent from PATH. These are observations about one workstation.
 
-### Graphify pilot
+### Graphify for local navigation
 
-After the first parser and matching code exist, follow the [installation guide](https://github.com/Graphify-Labs/graphify#install) and [CLI reference](https://docs.graphify.com/open-source/configuration/cli).
+The Windows pilot uses Python 3.14 and [Graphify](https://github.com/Graphify-Labs/graphify#install) 0.9.131. Recreate it in an ignored virtual environment using PowerShell.
 
-1. Choose and record a tested version of the `graphifyy` package and its Python requirements here. Install it in an isolated tool environment, e.g. `uv tool install "graphifyy==<tested-version>"` if uv is available. Verify the installed CLI version and help. Run `graphify install --project --platform codex` on a topic branch and review every generated change, especially instructions and skills. Preserve the Rust Engineer role. Keep installation reproducible from the version and commands. Exclude generated third-party skill files from commits unless explicitly reviewed for redistribution.
-2. Check [the exclusions](../.graphifyignore) and inspect the proposed input set. Begin with a clean checkout containing only public synthetic material. Run `graphify extract . --code-only` for local parsing. Check the file list and confirm the Rust modules appear. [Supported inputs](https://docs.graphify.com/open-source/features/languages) include YAML, so code-only mode is insufficient to protect private scenarios.
-3. Try `graphify query "validate scenario"` or use `$graphify` to trace a request from HTTP entry to selection. Verify a returned path against actual functions and tests. Treat inferred relationships as leads. Compare with rust-analyzer navigation before expanding use.
-4. For documentation indexing, first review the model backend, data handling and cost. Use only approved public docs with an explicitly chosen backend. Otherwise consult Markdown directly. Keep the CLI-only workflow available without hooks, parallel agents or hosted services.
-5. Refresh code with `graphify update .` after significant code changes and at release review. Re-extract approved docs when they change. Rebuild stale graphs after branch or tool changes. Keep `graphify-out/` local and disposable. Version the instructions and exclusions. Graph availability cannot block a release.
+```powershell
+python -m venv local/graphify-venv
+.\local\graphify-venv\Scripts\python.exe -m pip install graphifyy==0.9.131
+$graph = '.\local\graphify-venv\Scripts\graphify.exe'
+& $graph --version
+& $graph extract . --code-only --no-label --no-viz
+& $graph query "dispatch decide" --budget 800
+```
+
+On Unix use `local/graphify-venv/bin/python` and `local/graphify-venv/bin/graphify`. Codex follows the repository's [Rust Engineer instructions](../AGENTS.md) to use the CLI directly. This keeps local navigation independent of generated skills, global hooks and model backends.
+
+Check [exclusions](../.graphifyignore) first. Use only public synthetic material. The [supported inputs](https://docs.graphify.com/open-source/features/languages) include YAML even in code-only mode. Verify query results in the source. The pilot located `dispatch` in src/http.rs and `decide` in src/engine.rs. It did not extract symbols for the re-export module src/lib.rs.
+
+Repeat the local extraction after significant changes, branch changes or release review. Keep graphify-out/ disposable and ignored. Consult Markdown directly. Indexing documentation would require a separately reviewed model backend, input set and cost. See the [CLI reference](https://docs.graphify.com/open-source/configuration/cli).
