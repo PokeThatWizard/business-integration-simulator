@@ -2,7 +2,7 @@
 
 **Status:** Agreed engineering direction; implementation details evolve with each release.
 
-This document describes a Rust-adapted approach to reliable software development, inspired by [TigerStyle](https://github.com/tigerbeetle/tigerbeetle/blob/main/docs/TIGER_STYLE.md) and TigerBeetle's [deterministic simulation testing](https://github.com/tigerbeetle/tigerbeetle/blob/main/docs/internals/vopr.md). It is designed for Rust Mock Server, but its principles can also be applied to workflow engines, job schedulers, integration services and other stateful applications.
+This document describes a Rust-adapted approach to reliable software development, inspired by [TigerStyle](https://github.com/tigerbeetle/tigerbeetle/blob/main/docs/TIGER_STYLE.md) and TigerBeetle's [deterministic simulation testing](https://github.com/tigerbeetle/tigerbeetle/blob/main/docs/internals/vopr.md). It is designed for Business Integration Simulator, but its principles can also be applied to workflow engines, job schedulers, integration services and other stateful applications.
 
 ## 1. Engineering philosophy
 

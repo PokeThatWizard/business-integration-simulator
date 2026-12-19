@@ -1,8 +1,10 @@
-# Rust Mock Server — Project Specification
+# Business Integration Simulator — Project Specification
 
 **Planning baseline:** 2026-12-19  
 **Status:** Proposed architecture and agreed product direction; no implementation yet.  
 **Project identity:** Independent Rust open-source simulator. ETRM is the initial reference domain, not a dependency of the engine.
+
+The [v0.1 design and acceptance plan](docs/v0.1-design.md) is under discussion. Its detailed choices remain proposals until accepted. The [contribution workflow](docs/contributing.md) describes the repository and release process.
 
 ## 1. Purpose
 
@@ -313,11 +315,11 @@ For every version:
 3. Update all affected documentation and configuration/API references.
 4. Document changes in a changelog, including known limitations and incompatible changes with migration guidance.
 5. Review the result against the version's acceptance criteria.
-6. Prepare the version and release notes, and tag the verified Git revision (for example, `v0.1.0`). Separately arrange publication when a remote repository and release process exist.
+6. Prepare the version and release notes, and tag the verified Git revision (for example, `v0.1.0`). Arrange publication separately.
 
 ## 8. Documentation and learning
 
-Documentation is part of every version's deliverable, not an afterthought. Keep it alongside the source code in the future repository so a version's documentation matches that version's implementation.
+Documentation is part of every version's deliverable. Keep it alongside the source code so a version's documentation matches that version's implementation.
 
 Proposed documentation structure as the project grows:
 
@@ -338,9 +340,9 @@ Documentation must distinguish implemented behavior from planned capabilities. E
 
 ### Version control
 
-Git is mandatory from the initial v0.1 repository setup, before implementation. Track source, dependency manifests and lockfile, configuration examples, tests, documentation and release notes together. Use a simple branch workflow, focused commits with meaningful messages, and a stable main branch. Tag each verified release using a version such as `v0.1.0`, so its code, tests and documentation can be retrieved at the same revision. Define an appropriate ignore policy for generated artifacts, local configuration and secrets. The remote hosting provider and publication automation remain open decisions.
+Git is mandatory from v0.1. Track source, dependency manifests and lockfile, configuration examples, tests, documentation and release notes together. Use a simple branch workflow, focused commits with meaningful messages, and a stable main branch. Tag each verified release using a version such as `v0.1.0`, so its code, tests and documentation can be retrieved at the same revision. Exclude generated artifacts, local configuration and secrets according to the [contribution workflow](docs/contributing.md).
 
-The project owner will handle Git initialization, repository creation and initial remote configuration. Codex will work within that established repository and follow the project's version control and release workflow.
+The owner established the [GitHub repository](https://github.com/PokeThatWizard/business-integration-simulator) with an [MIT license](LICENSE). Publication automation remains open.
 
 Learning sessions occur at meaningful milestones, not for every change. Topics may include Rust's type system and error handling during configuration parsing, async HTTP and shared state during the runtime, concurrency and ownership during instance isolation, and scheduling/clock abstractions during workflows. The assistant handles routine implementation and explains significant design choices.
 
@@ -365,7 +367,7 @@ The setup, graph artifact retention policy and versioning strategy will be final
 
 ### Codex development approach: one agent, multiple skills
 
-Set up one primary **Rust Engineer** agent during v0.1. It is responsible for implementation, project context, design decisions and development progress. Specialized skills provide repeatable workflows without requiring a separate persistent agent for each responsibility.
+The primary [Rust Engineer](AGENTS.md) is responsible for implementation, project context, design decisions and development progress. Repository skills provide repeatable workflows for this role.
 
 | Skill | Responsibility |
 |---|---|
@@ -377,13 +379,13 @@ Set up one primary **Rust Engineer** agent during v0.1. It is responsible for im
 
 Use the primary agent for routine work and invoke the relevant skills as needed. Introduce additional agents only when independent review, genuinely parallel tasks or isolated context provide a concrete benefit. Agent and skill configuration is development tooling, not part of the simulator's runtime.
 
-At v0.1 setup, define the agent's project instructions and skills, and evaluate complementary tooling: Context7 for current library references, Superpowers for structured development workflows, rust-analyzer for editor assistance and Rustlings for optional exercises. These are candidates rather than mandatory runtime dependencies. Establish automated quality checks using Rust formatting, Clippy and tests.
+The [development tooling review](docs/contributing.md#development-tools) covers Context7, Superpowers, rust-analyzer and Rustlings. Establish automated quality checks using Rust formatting, Clippy and tests with the initial Cargo project.
 
 ## 9. Decisions still open
 
 These are implementation decisions, not blockers to the product direction. They should be resolved in the relevant milestone:
 
-- Project name, open-source license, publication repository and release automation.
+- Executable name, distribution channels and release automation.
 - Rust library choices and project layout after checking current primary documentation.
 - Exact configuration schema, expression language and semantics.
 - Exact route pattern, fallback/error format and rule conflict diagnostics.
@@ -396,4 +398,4 @@ These are implementation decisions, not blockers to the product direction. They 
 
 ## 10. Next step
 
-Review this baseline and the companion engineering strategy against the agreed intent, then design the v0.1 configuration schema and acceptance tests. After the project owner completes Git and repository setup, establish the Rust project structure, configure the primary development agent and its skills, and begin implementation only after proceeding to that phase.
+Discuss the [v0.1 proposal](docs/v0.1-design.md), settle the schema and acceptance tests, and record the agreed decisions before creating the Rust package.

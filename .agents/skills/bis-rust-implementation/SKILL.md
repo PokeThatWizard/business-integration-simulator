@@ -1,0 +1,13 @@
+---
+name: bis-rust-implementation
+description: Implement, refactor or debug approved Rust behavior in Business Integration Simulator. Use for code and regression work after design discussion.
+---
+
+# Rust implementation
+
+Read the active milestone in PROJECT_SPEC.md and the verification sections of ENGINEERING_STRATEGY.md. Check which proposal decisions have been accepted before treating them as contracts.
+
+- State the observable result and failure boundary. For defects, reproduce first and preserve the smallest failing input. Pair a behavior change with the relevant test.
+- Keep one decision path for HTTP and fixtures. Convert external data to checked types before use. Keep I/O, clocks and generated values out of the matcher. Use explicit ordering and ordinary errors for user inputs.
+- Keep synthetic reporting language in examples and tests. Introduce runtime abstractions only for capabilities in scope.
+- Run the focused reproduction and applicable regression checks in docs/contributing.md. Update affected examples, references, decisions and changelog in the same change. Report skipped checks and their reasons.
