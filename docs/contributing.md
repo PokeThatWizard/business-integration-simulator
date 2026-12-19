@@ -1,0 +1,70 @@
+# Contributing and releasing
+
+## Repository workflow
+
+The initial review found a clean `main` at `3a5952f` matching [origin](https://github.com/PokeThatWizard/business-integration-simulator), with no tags. The merge joined the MIT license and planning documents. Preserve that history. The [project specification](../PROJECT_SPEC.md) and [engineering strategy](../ENGINEERING_STRATEGY.md) govern work here.
+
+- Start from an up-to-date, verified `main`. Use short-lived topic branches such as `codex/v0.1-config`. Review the diff and relevant tests before merging. Keep changes to behavior, tests, fixtures, examples, docs and changelog in the same focused commit, for example `feat(config): reject duplicate routes before binding`.
+- Track Cargo.toml, Cargo.lock, toolchain selection, CI, source, tests, documentation, release notes, project instructions, skills and synthetic scenarios. Use [the ignore file](../.gitignore) for build output, local scenarios, credentials and generated graph data. Keep client information outside the repository. Inspect staged changes, including new files, before committing.
+- Use a draft pull request for collaboration. Include the observable change, invariant, reproduction, actual check results and any compatibility impact. Keep publication separate from local commits. Avoid rewriting shared history.
+
+## Quality checks
+
+Use the stable channel selected in [rust-toolchain.toml](../rust-toolchain.toml) with rustfmt and Clippy. Cargo.lock fixes dependency resolution. Stable can advance, so capture `rustc -Vv` and `cargo -V` with a failure and use that exact toolchain to reproduce it.
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+cargo build --locked --release
+```
+
+[CI](../.github/workflows/ci.yml) uses GitHub Actions on pull requests and pushes to main with read-only repository access. Run formatting and Clippy on Linux, and the test suite including the reporting example on Linux and Windows. Build the release binary on both platforms. The normal Rust suite uses ephemeral ports and works without Docker. The Linux job also runs the following Docker release checks from the repository root.
+
+```sh
+docker build --tag bis:0.1.0 .
+cargo test --locked --test http docker::image_contract -- --ignored --exact
+```
+
+Confirm one Docker test ran and passed. It launches temporary read-only containers on dynamically assigned host loopback ports. It verifies the default and mounted examples and invalid startup, then removes the containers. The test uses a local engine and local image. Review both base image digests for updates at release time. Keep the image tag aligned with Cargo.toml, CI and the README. Registry publication is separate.
+
+## Release procedure
+
+1. Compare a candidate with the milestone acceptance criteria and applicable earlier regressions. Resolve failures or explicitly revise the intended contract with its rationale and migration guidance. Keep minimized reproductions.
+2. Set the package version and update the lockfile. Move Unreleased changes into a dated [changelog](../CHANGELOG.md) entry. Write `docs/releases/v0.1.0.md` for the first release, covering supported behavior, commands, limitations, compatibility, migration and verification. Include the README, configuration reference, example and decisions at that revision.
+3. Review and merge. Verify a clean checkout of the exact resulting main commit with the checks above and the documented example. Record the commit and results in the release review. Recheck if the candidate changes.
+4. For an authorized release check that the tag is unused locally and remotely. Create an annotated tag on that verified commit, e.g. `git tag -a v0.1.0 <verified-commit> -m "Business Integration Simulator v0.1.0"`. Compare `git rev-parse 'v0.1.0^{commit}'` with the reviewed SHA. Never move a published tag.
+5. Push the specific tag and publish the reviewed notes only as a separate authorized publication step. Verify the remote tag target. Automated publishing, binary uploads and crates.io distribution remain open.
+
+## Development tools
+
+[AGENTS.md](../AGENTS.md) defines one Rust Engineer with five [repository skills](https://developers.openai.com/codex/skills/). Use individual workflows as appropriate. These are development aids. Building, testing and running the simulator must remain independent of Codex.
+
+| Tool | Recommendation and trade-off |
+| --- | --- |
+| [rust-analyzer](https://rust-analyzer.github.io/book/installation.html) | Use for navigation, types and feedback. Choose the editor's supported distribution. A rustup proxy alone does not demonstrate a working language server. Verify against the first Cargo package. |
+| [Context7](https://github.com/upstash/context7) | Optional for finding version-specific examples. Check APIs against the locked crate's docs and compile tests. Keep queries free of project secrets. Direct docs suffice for v0.1. |
+| [Superpowers](https://github.com/obra/superpowers) | Defer installation. Its planning, test-first and review workflows overlap the project skills. Reconsider if repeated review gaps emerge. |
+| [Rustlings](https://github.com/rust-lang/rustlings) | Optional practice outside the repository. Use a relevant exercise for a learning gap after a project milestone. |
+| [Graphify](https://github.com/Graphify-Labs/graphify) | Use the local CLI for code navigation. Keep the CLI and its generated data out of Cargo and CI. |
+
+The initial Windows review found stable Rust and Cargo 1.100.1, rustfmt and Clippy installed. rust-analyzer was absent from rustup's installed component list. Graphify was absent from PATH. These are observations about one workstation.
+
+### Graphify for local navigation
+
+The Windows pilot uses Python 3.14 and [Graphify](https://github.com/Graphify-Labs/graphify#install) 0.9.131. Recreate it in an ignored virtual environment using PowerShell.
+
+```powershell
+python -m venv local/graphify-venv
+.\local\graphify-venv\Scripts\python.exe -m pip install graphifyy==0.9.131
+$graph = '.\local\graphify-venv\Scripts\graphify.exe'
+& $graph --version
+& $graph extract . --code-only --no-label --no-viz
+& $graph query "dispatch decide" --budget 800
+```
+
+On Unix use `local/graphify-venv/bin/python` and `local/graphify-venv/bin/graphify`. Codex follows the repository's [Rust Engineer instructions](../AGENTS.md) to use the CLI directly. This keeps local navigation independent of generated skills, global hooks and model backends.
+
+Check [exclusions](../.graphifyignore) first. Use only public synthetic material. The [supported inputs](https://docs.graphify.com/open-source/features/languages) include YAML even in code-only mode. Verify query results in the source. The pilot located `dispatch` in src/http.rs and `decide` in src/engine.rs. It did not extract symbols for the re-export module src/lib.rs.
+
+Repeat the local extraction after significant changes, branch changes or release review. Keep graphify-out/ disposable and ignored. Consult Markdown directly. Indexing documentation would require a separately reviewed model backend, input set and cost. See the [CLI reference](https://docs.graphify.com/open-source/configuration/cli).

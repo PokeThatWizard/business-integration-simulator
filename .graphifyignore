@@ -1,0 +1,12 @@
+.git/
+.agents/
+.codex/
+target/
+local/
+graphify-out/
+.env
+.env.*
+*.local.yaml
+*.local.yml
+*.pem
+*.key

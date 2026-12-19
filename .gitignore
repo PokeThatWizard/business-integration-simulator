@@ -1,0 +1,15 @@
+# Cargo build outputs. Keep Cargo.lock for the application.
+/target/
+
+# Developer-local scenarios and secrets. Keep synthetic fixtures tracked.
+/local/
+.env
+.env.*
+!.env.example
+*.local.yaml
+*.local.yml
+*.pem
+*.key
+
+# Generated Graphify data
+/graphify-out/

@@ -1,0 +1,28 @@
+schema_version: 1
+name: boundaries
+routes:
+  - method: POST
+    path: /check
+    rules:
+      - name: combined
+        when:
+          query: { key: "a b+", empty: "" }
+          headers: { X-Mode: Strict }
+          json: { items: [1, 2], enabled: true }
+        actions:
+          - respond: { status: 200, json: null }
+      - name: second
+        when:
+          query: { key: "a b+" }
+        actions:
+          - respond: { status: 204 }
+      - name: null-body
+        when: { json: null }
+        actions:
+          - respond: { status: 202 }
+  - method: GET
+    path: /check
+    rules:
+      - name: get
+        actions:
+          - respond: { status: 200 }

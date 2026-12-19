@@ -1,0 +1,49 @@
+schema_version: 1
+name: reporting-static
+routes:
+  - method: POST
+    path: /reports
+    rules:
+      - name: submit
+        when:
+          json: { trade: "T-001", parties: 2 }
+        actions:
+          - respond:
+              status: 201
+              json: { reference: "R-001" }
+    fallback:
+      status: 422
+      json: { error: unexpected_report }
+
+  - method: GET
+    path: /reports/R-001
+    rules:
+      - name: pending
+        actions:
+          - respond:
+              status: 200
+              json: { technical: PENDING, validation: PENDING }
+      - name: accepted
+        priority: 10
+        when:
+          query: { outcome: accepted }
+        actions:
+          - respond:
+              status: 200
+              json: { technical: ACCEPTED, validation: ACCEPTED }
+      - name: validation-rejected
+        priority: 10
+        when:
+          query: { outcome: rejected }
+        actions:
+          - respond:
+              status: 200
+              json: { technical: ACCEPTED, validation: REJECTED }
+      - name: unavailable
+        priority: 20
+        when:
+          headers: { x-test-case: outage }
+        actions:
+          - respond:
+              status: 503
+              json: { error: temporarily_unavailable }

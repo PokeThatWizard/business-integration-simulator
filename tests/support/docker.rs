@@ -1,0 +1,121 @@
+//! Opt-in tests exercise the locally built image without pulling or pushing it.
+use super::{TIMEOUT, check_matching, check_reporting};
+use std::{
+    net::{SocketAddr, TcpStream},
+    process::Command,
+    thread,
+    time::{Duration, Instant},
+};
+
+const IMAGE: &str = concat!("bis:", env!("CARGO_PKG_VERSION"));
+
+fn docker(args: &[&str]) -> String {
+    let output = Command::new("docker")
+        .args(args)
+        .output()
+        .expect("run Docker CLI");
+    assert!(
+        output.status.success(),
+        "docker {args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).unwrap().trim().to_owned()
+}
+
+struct Container(String);
+
+impl Drop for Container {
+    fn drop(&mut self) {
+        let _ = Command::new("docker")
+            .args(["rm", "--force", &self.0])
+            .output();
+    }
+}
+
+impl Container {
+    fn start(fixture: Option<&str>) -> Self {
+        let mut args = vec![
+            "run",
+            "--pull=never",
+            "--detach",
+            "--init",
+            "--read-only",
+            "--publish",
+            "127.0.0.1::8080",
+        ];
+        let mount;
+        if let Some(name) = fixture {
+            let path = std::env::current_dir()
+                .unwrap()
+                .join("tests/fixtures")
+                .join(name);
+            mount = format!(
+                "type=bind,source={},target=/etc/bis/scenario.yaml,readonly",
+                path.display()
+            );
+            args.extend(["--mount", &mount]);
+        }
+        args.push(IMAGE);
+        Self(docker(&args))
+    }
+
+    fn address(&self) -> SocketAddr {
+        let addr: SocketAddr = docker(&["port", &self.0, "8080/tcp"]).parse().unwrap();
+        assert_eq!(addr.ip(), std::net::Ipv4Addr::LOCALHOST);
+        let deadline = Instant::now() + TIMEOUT;
+        loop {
+            if docker(&["logs", &self.0]).contains("Listening on http://0.0.0.0:8080")
+                && TcpStream::connect_timeout(&addr, Duration::from_secs(1)).is_ok()
+            {
+                return addr;
+            }
+            assert!(Instant::now() < deadline, "container did not become ready");
+            thread::sleep(Duration::from_millis(100));
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires a local Docker engine and built bis image"]
+fn image_contract() {
+    assert_eq!(
+        docker(&["image", "inspect", "--format", "{{.Config.User}}", IMAGE]),
+        "10001:10001"
+    );
+    let bundled = Container::start(None);
+    check_reporting(bundled.address());
+    let mounted = Container::start(Some("matching.yaml"));
+    check_matching(mounted.address());
+
+    let invalid = Container::start(Some("duplicate.yaml"));
+    let deadline = Instant::now() + TIMEOUT;
+    loop {
+        let state = docker(&[
+            "inspect",
+            "--format",
+            "{{.State.Status}} {{.State.ExitCode}}",
+            &invalid.0,
+        ]);
+        if state.starts_with("exited") {
+            assert_eq!(state, "exited 1");
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "invalid scenario did not terminate"
+        );
+        thread::sleep(Duration::from_millis(100));
+    }
+    let logs = Command::new("docker")
+        .args(["logs", &invalid.0])
+        .output()
+        .unwrap();
+    assert!(logs.status.success());
+    assert!(logs.stdout.is_empty());
+    let diagnostic = String::from_utf8_lossy(&logs.stderr);
+    assert!(
+        diagnostic.contains("/etc/bis/scenario.yaml"),
+        "{diagnostic}"
+    );
+    assert!(diagnostic.contains("duplicate mapping key"), "{diagnostic}");
+}
