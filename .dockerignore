@@ -8,4 +8,5 @@ src/**
 !examples/
 examples/**
 !examples/reporting.yaml
+!examples/reporting-stateful.yaml
 !LICENSE

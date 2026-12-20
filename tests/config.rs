@@ -16,6 +16,7 @@ fn rejects_broken_contracts() {
     assert!(load(&BASE.replace("{ status: 200 }", "[200]")).is_err());
     for (from, to) in [
         ("schema_version: 1", "schema_version: 2"),
+        ("schema_version: 1", "schema_version: 3"),
         ("schema_version: 1", "schema_version: '1'"),
         ("name: test", "name: 42"),
         ("name: test", "name: bad.name"),
@@ -105,5 +106,99 @@ fn reports_shadowing_and_unreachable_fallback() {
             .unwrap()
             .warnings()
             .is_empty()
+    );
+}
+
+#[test]
+fn managed_config_rejects_bad_bindings_before_serving() {
+    const EXAMPLE: &str = include_str!("../examples/reporting-stateful.yaml");
+    load(EXAMPLE).unwrap();
+    for (from, to, cause) in [
+        ("schema_version: 2", "schema_version: 1", "initial_data"),
+        (
+            "collection: reports",
+            "collection: absent",
+            "unknown collection",
+        ),
+        (
+            "${vars.report_id}",
+            "${vars.later}",
+            "unavailable reference",
+        ),
+        (
+            "${request.body}",
+            "${request.path.id}",
+            "unavailable reference",
+        ),
+        (
+            "${request.body}",
+            "prefix-${vars.report_id}",
+            "unavailable reference",
+        ),
+        ("path: /reports/{id}", "path: /reports/{other}", "invalid"),
+        ("path: /reports/{id}", "path: /{id}/{id}", "invalid"),
+        (
+            "generate_id: { as: report_id }",
+            "generate_id: { as: report_id }\n          - generate_id: { as: report_id }",
+            "duplicate variable",
+        ),
+        (
+            "- generate_id: { as: report_id }",
+            "- respond: { status: 201 }",
+            "exactly once",
+        ),
+        (
+            "- generate_id: { as: report_id }",
+            "- generate_id: [report_id]",
+            "must be a mapping",
+        ),
+        (
+            "- generate_id: { as: report_id }",
+            "- generate_id: { as: report_id, extra: true }",
+            "unknown field",
+        ),
+        (
+            "- generate_id: { as: report_id }",
+            "- schedule: { after: 5s }",
+            "unknown variant",
+        ),
+        (
+            "- respond: { status: 200, json: \"${vars.report}\" }",
+            "- generate_id: { as: next }",
+            "end with respond",
+        ),
+    ] {
+        let config = EXAMPLE.replace(from, to);
+        assert_ne!(config, EXAMPLE);
+        let error = load(&config)
+            .err()
+            .unwrap_or_else(|| panic!("accepted {to}"));
+        assert!(error.contains(cause), "{to}: {error}");
+    }
+    let overlap = format!(
+        "{EXAMPLE}\n  - method: GET\n    path: /reports/sample\n    rules: [{{name: literal, actions: [{{respond: {{status: 200}}}}]}}]"
+    );
+    assert!(load(&overlap).err().unwrap().contains("ambiguous"));
+    let actions = EXAMPLE.replace(
+        "- generate_id: { as: report_id }",
+        &"- generate_id: { as: id }\n          ".repeat(16),
+    );
+    assert!(load(&actions).err().unwrap().contains("16"));
+}
+
+#[test]
+fn managed_record_limit_is_validated_at_startup() {
+    let mut doc = serde_json::json!({"schema_version":2,"name":"seed","initial_data":{"items":{}},
+        "routes":[{"path":"/","method":"GET","rules":[{"name":"ok","actions":[{"respond":{"status":200}}]}]}]});
+    for n in 0..1024 {
+        doc["initial_data"]["items"][format!("k{n}")] = serde_json::json!(n);
+    }
+    load(&doc.to_string()).unwrap();
+    doc["initial_data"]["items"]["other"] = serde_json::json!(false);
+    assert!(
+        load(&doc.to_string())
+            .err()
+            .unwrap()
+            .contains("instance_capacity")
     );
 }

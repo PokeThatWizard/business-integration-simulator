@@ -1,11 +1,11 @@
 # Business Integration Simulator — Project Specification
 
 **Planning baseline:** 2026-12-19  
-**Status:** [v0.1.0](docs/releases/v0.1.0.md) supports standalone and Docker deployment. Later milestones remain planned.
+**Status:** [v0.2.0](docs/releases/v0.2.0.md) supports isolated instances, a management API and static compatibility in both standalone and Docker deployments. Later milestones remain planned.
 
 **Project identity:** Independent Rust open-source simulator. ETRM is the initial reference domain, not a dependency of the engine.
 
-The [v0.1 design and acceptance plan](docs/v0.1-design.md) records the agreed scope and the verification cases. The [configuration reference](docs/configuration.md) defines supported matching semantics. The [contribution workflow](docs/contributing.md) describes the repository and release process.
+The [v0.2 design and acceptance plan](docs/v0.2-design.md) records the agreed scope and the verification cases. The [configuration reference](docs/configuration.md) defines supported matching semantics. The [contribution workflow](docs/contributing.md) describes the repository and release process.
 
 ## 1. Purpose
 
@@ -125,7 +125,7 @@ flowchart TD
 
 The management and simulation interfaces share a runtime but serve different purposes. All administrative operations used by a future GUI should be available through the management API so that automation can use the same capabilities.
 
-Proposed URL conventions (to be finalized during API design):
+Schema 2 implements the [management API](docs/management-api.md) and instance paths below. The controls operation is planned for v0.3. Schema 1 retains direct routes.
 
 | Interface | Illustrative operation |
 |---|---|
@@ -135,7 +135,7 @@ Proposed URL conventions (to be finalized during API design):
 | Management | `POST /admin/v1/instances/{id}/reset` — restore initial state. |
 | Management | `DELETE /admin/v1/instances/{id}` — delete an instance. |
 | Management | `GET /admin/v1/instances/{id}/interactions` — inspect history. |
-| Management | `POST /admin/v1/instances/{id}/controls` — use configured runtime controls. |
+| Management | `POST /admin/v1/instances/{id}/controls` — planned runtime controls. |
 | Simulation | `/instances/{id}/<configured-path>` — dispatch an integration request. |
 
 Administrative routes must be distinct from configured simulation routes. Generated URLs, such as pagination links, need to retain the appropriate instance prefix. An integrator must be able to use its normal configured paths under the custom base URL.
@@ -166,9 +166,9 @@ Every instance owns its data, counters, runtime settings, scheduled events and h
 
 Reset restores the original configured data, counters and controls. Pending events and webhook actions from the previous run must be canceled or prevented from mutating reset state. Deletion releases the instance's resources and prevents further dispatch.
 
-Proposed design: assign a reset generation to instances, preserve history across resets with a generation marker, and remove instance-owned history on deletion unless exported. This keeps debugging evidence without contaminating the new simulated state. History retention, export and lifecycle details will be revisited for shared deployments.
+In v0.2, reset increments the instance generation and preserves the latest 256 interactions across generations. Deletion drops the data and history. The [stateful runtime](docs/architecture.md#instance-and-transaction-boundaries) serializes commits per instance. Late requests cannot cross reset or deletion. History export and shared deployments remain open.
 
-Concurrent requests within an instance must have predictable state mutation semantics. The implementation will define atomicity and event ordering before allowing stateful workflows; requests in different instances must not block one another unnecessarily.
+Within an instance the commit lock defines execution order. Each request's writes and ID allocation commit together after successful response preparation. Requests in different instances do not share mutation locks. Future event ordering must preserve these guarantees.
 
 ### 5.4 Time and failures
 
@@ -198,7 +198,7 @@ Keep imported contracts distinct from custom behavior definitions so updating a 
 
 ### 5.7 Deployment and extensions
 
-v0.1 supports a standalone executable and a Linux container image for local and CI use. Both execute the same validated scenario. The Docker image includes a synthetic scenario and accepts a read-only configuration mount. An external database is not needed initially. The simulator targets local development, disposable CI runs and eventually shared environments.
+v0.2 supports a standalone executable and a Linux container image for local and CI use. Both execute the same validated scenario. The Docker image includes static and stateful synthetic scenarios and accepts a read-only configuration mount. An external database is not needed initially. The simulator targets local development, disposable CI runs and eventually shared environments.
 
 For shared deployment, management access, instance authorization, resource limits and log retention require explicit decisions. Configured mock authentication is different from protecting the management API itself.
 
@@ -206,7 +206,7 @@ Protocol adapters and custom script execution, if introduced, connect to the com
 
 ## 6. Configuration design (draft)
 
-YAML is the initial authoring format. See the [schema 1 reference](docs/configuration.md) for implemented behavior. The configuration is a versioned declarative document interpreted by the engine, with a typed structure rather than unrestricted program execution. A Rust implementation can later expose a schema for tooling and editors.
+YAML is the initial authoring format. See the [schema 1 and 2 reference](docs/configuration.md) for implemented behavior. The configuration is a versioned declarative document interpreted by the engine, with a typed structure rather than unrestricted program execution. A Rust implementation can later expose a schema for tooling and editors.
 
 Proposed design conventions:
 
@@ -287,7 +287,7 @@ events:
           set: { validation: ACCEPTED }
 ```
 
-This example demonstrates a configuration shape across several planned releases; v0.1 supports a much smaller subset. It deliberately omits real API field names, authentication, contractual validation, batched receipt retrieval and failure cases.
+This example demonstrates a configuration shape across several planned releases; v0.2 implements a subset with schema 2 and a response field named `json`. It deliberately omits real API field names, authentication, contractual validation, batched receipt retrieval and failure cases.
 
 Decisions to make during configuration design: expression semantics, path matching syntax, scalar type coercion, variable scopes, action failure and transaction behavior, schema migration, template composition, and the scripting extension contract.
 
@@ -388,8 +388,8 @@ These are implementation decisions, not blockers to the product direction. They 
 
 - Distribution channels and release automation.
 - Future schema evolution, expression language and dynamic path patterns.
-- How scenario definitions are registered or supplied on instance creation.
-- Concurrent mutation and scheduler ordering guarantees.
+- Whether to extend the single startup definition to a scenario catalog.
+- Scheduler ordering and interactions with the instance commit order.
 - Interaction log retention, redaction, export and administrative access for shared deployments.
 - OpenAPI versions and import/validation coverage.
 - GUI technology and visual editor scope.
@@ -397,4 +397,4 @@ These are implementation decisions, not blockers to the product direction. They 
 
 ## 10. Next step
 
-Use the [v0.1 acceptance cases](docs/v0.1-design.md#implementation-and-verification-order) as the regression baseline for v0.2. Define instance isolation, lifecycle and reset invariants before implementing stateful behavior.
+Use the [v0.2 acceptance cases](docs/v0.2-design.md#release-evidence) as the regression baseline for v0.3. Define event ordering, reset cancellation and virtual clock behavior before implementing scheduled actions.

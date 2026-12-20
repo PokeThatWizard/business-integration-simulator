@@ -1,0 +1,36 @@
+schema_version: 2
+name: reporting-stateful
+initial_data:
+  reports:
+    sample:
+      reference: sample
+      trade: { trade: "T-000", parties: 2 }
+      technical: ACCEPTED
+      validation: ACCEPTED
+
+routes:
+  - method: POST
+    path: /reports
+    rules:
+      - name: submit
+        actions:
+          - generate_id: { as: report_id }
+          - store:
+              collection: reports
+              key: "${vars.report_id}"
+              value:
+                reference: "${vars.report_id}"
+                trade: "${request.body}"
+                technical: PENDING
+                validation: PENDING
+          - respond:
+              status: 201
+              json: { reference: "${vars.report_id}" }
+
+  - method: GET
+    path: /reports/{id}
+    rules:
+      - name: poll
+        actions:
+          - retrieve: { collection: reports, key: "${request.path.id}", as: report }
+          - respond: { status: 200, json: "${vars.report}" }

@@ -34,6 +34,10 @@ impl Drop for Container {
 
 impl Container {
     fn start(fixture: Option<&str>) -> Self {
+        Self::run(fixture, &[])
+    }
+
+    fn run(fixture: Option<&str>, options: &[&str]) -> Self {
         let mut args = vec![
             "run",
             "--pull=never",
@@ -56,6 +60,7 @@ impl Container {
             args.extend(["--mount", &mount]);
         }
         args.push(IMAGE);
+        args.extend_from_slice(options);
         Self(docker(&args))
     }
 
@@ -86,6 +91,9 @@ fn image_contract() {
     check_reporting(bundled.address());
     let mounted = Container::start(Some("matching.yaml"));
     check_matching(mounted.address());
+
+    let managed = Container::run(None, &["--config", "/etc/bis/stateful.yaml"]);
+    super::managed::check_lifecycle(managed.address());
 
     let invalid = Container::start(Some("duplicate.yaml"));
     let deadline = Instant::now() + TIMEOUT;

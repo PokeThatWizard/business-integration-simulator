@@ -22,16 +22,16 @@ cargo build --locked --release
 [CI](../.github/workflows/ci.yml) uses GitHub Actions on pull requests and pushes to main with read-only repository access. Run formatting and Clippy on Linux, and the test suite including the reporting example on Linux and Windows. Build the release binary on both platforms. The normal Rust suite uses ephemeral ports and works without Docker. The Linux job also runs the following Docker release checks from the repository root.
 
 ```sh
-docker build --tag bis:0.1.0 .
+docker build --tag bis:0.2.0 .
 cargo test --locked --test http docker::image_contract -- --ignored --exact
 ```
 
-Confirm one Docker test ran and passed. It launches temporary read-only containers on dynamically assigned host loopback ports. It verifies the default and mounted examples and invalid startup, then removes the containers. The test uses a local engine and local image. Review both base image digests for updates at release time. Keep the image tag aligned with Cargo.toml, CI and the README. Registry publication is separate.
+Confirm one Docker test ran and passed. It launches temporary read-only containers on dynamically assigned host loopback ports. It verifies the default static scenario, managed lifecycle, mounted example and invalid startup, then removes the containers. The test uses a local engine and local image. Review both base image digests for updates at release time. Keep the image tag aligned with Cargo.toml, CI and the README. Registry publication is separate.
 
 ## Release procedure
 
 1. Compare a candidate with the milestone acceptance criteria and applicable earlier regressions. Resolve failures or explicitly revise the intended contract with its rationale and migration guidance. Keep minimized reproductions.
-2. Set the package version and update the lockfile. Move Unreleased changes into a dated [changelog](../CHANGELOG.md) entry. Write `docs/releases/v0.1.0.md` for the first release, covering supported behavior, commands, limitations, compatibility, migration and verification. Include the README, configuration reference, example and decisions at that revision.
+2. Set the package version and update the lockfile. Move Unreleased changes into a dated [changelog](../CHANGELOG.md) entry. Write `docs/releases/vX.Y.Z.md` for the release, covering supported behavior, commands, limitations, compatibility, migration and verification. Include the README, configuration reference, example and decisions at that revision.
 3. Review and merge. Verify a clean checkout of the exact resulting main commit with the checks above and the documented example. Record the commit and results in the release review. Recheck if the candidate changes.
 4. For an authorized release check that the tag is unused locally and remotely. Create an annotated tag on that verified commit, e.g. `git tag -a v0.1.0 <verified-commit> -m "Business Integration Simulator v0.1.0"`. Compare `git rev-parse 'v0.1.0^{commit}'` with the reviewed SHA. Never move a published tag.
 5. Push the specific tag and publish the reviewed notes only as a separate authorized publication step. Verify the remote tag target. Automated publishing, binary uploads and crates.io distribution remain open.

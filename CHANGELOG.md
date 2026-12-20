@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.0](docs/releases/v0.2.0.md) — 2026-12-20
+
+- Added [isolated instances](docs/management-api.md), lifecycle operations and bounded, generation-aware request history.
+- Added [schema 2](docs/configuration.md#schema-2) with seed collections, deterministic IDs, record writes and reads, a final path variable and JSON templates. Failed actions roll back both records and ID allocation.
+- Added the [stateful reporting example](examples/reporting-stateful.yaml) for Rust and Docker, with regression cases for concurrency, reset, deletion, resource limits and isolation.
+- Existing schema 1 files retain their direct URLs. For managed mode, select schema 2, declare `initial_data`, create an instance and use its returned base path. State is in memory. The API has no authentication and polling does not schedule transitions.
+
 ## [0.1.0](docs/releases/v0.1.0.md) — 2026-12-19
 
 - Added `bis`, a local HTTP simulator with one validated YAML scenario, deterministic rule ordering, static JSON or empty responses and per-route fallbacks.

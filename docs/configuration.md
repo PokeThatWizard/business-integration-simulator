@@ -1,6 +1,6 @@
-# Schema 1 and HTTP behavior
+# Scenario configuration and HTTP behavior
 
-Supply one UTF-8 YAML file with `bis --config <path>`. Restart to load edits. See the [complete reporting scenario](../examples/reporting.yaml) and [request examples](../README.md).
+Choose [schema 1](#schema-1) for static, direct URLs or [schema 2](#schema-2) for the management API and isolated instances. Supply one UTF-8 YAML file with `bis --config <path>`. Restart to load edits. See the [complete reporting scenario](../examples/reporting.yaml) and [request examples](../README.md).
 
 ```yaml
 schema_version: 1
@@ -22,7 +22,7 @@ routes:
 
 This rule requires all three conditions. A POST to `/check?client=001` with `X-Mode: strict` and body `{"items":[1,2]}` matches. A request missing the header gets the configured 422 fallback.
 
-## Configuration fields
+## Schema 1
 
 | Mapping | Required | Optional |
 | --- | --- | --- |
@@ -36,7 +36,7 @@ This rule requires all three conditions. A POST to `/check?client=001` with `X-M
 - Names contain 1–64 ASCII letters, digits, hyphens or underscores. Rule names are unique within each route. Method/path pairs are unique within a file.
 - Use one document. Unknown typed fields, duplicate mapping keys, anchors, aliases, merges, unsupported tags and invalid shapes fail before binding. Quote strings that resemble numbers, booleans or null. Use JSON-compatible body data. There is no expression evaluation or interpolation.
 - Limits are 1 MiB per file, 1 MiB per incoming body, 64 levels of YAML nesting, 1–128 routes and 1–128 rules per route. The YAML library also enforces its parsing budgets.
-- Responses with a JSON body use compact UTF-8 and `Content-Type: application/json`. The HTTP stack handles message framing. Custom response headers, templates, malformed payloads and special semantics for individual status codes beyond the documented body restrictions are outside v0.1.
+- Responses with a JSON body use compact UTF-8 and `Content-Type: application/json`. The HTTP stack handles message framing. Custom response headers, templates, malformed payloads and special semantics for individual status codes beyond the documented body restrictions are unsupported.
 
 ## Matching
 
@@ -60,4 +60,29 @@ This rule requires all three conditions. A POST to `/check?client=001` with `X-M
 | 400 | `invalid_json` | Nonempty body fails required JSON parsing. |
 | 404 | `no_matching_rule` | No winning rule or explicit fallback. |
 
-The HTTP stack can reject malformed framing before dispatch. Invalid files and bind failures exit nonzero. Startup errors identify the file or address. Request diagnostics on stderr identify rule selection or failure and status without logging payloads, headers or query strings. There is no retained interaction history.
+The HTTP stack can reject malformed framing before dispatch. Invalid files and bind failures exit nonzero. Startup errors identify the file or address. Request diagnostics on stderr identify rule selection or failure and status without logging payloads, headers or query strings. Only schema 2 instances retain interaction history.
+
+## Schema 2
+
+Use `schema_version: 2` and add a required `initial_data` mapping to enable [managed instances](management-api.md). The routes, conditions, response fields and matching precedence described above still apply with the extensions below. Serve the [full stateful example](../examples/reporting-stateful.yaml) with the [quick start](../README.md#try-isolated-reporting-instances).
+
+- Declare up to 128 named collections. Each is a mapping of record keys to JSON values. Use `initial_data: {}` for none or `initial_data: { reports: {} }` for one empty collection. Quote numeric-looking keys. Initial values are literal. Creation and reset copy this snapshot.
+- Each instance has its own data and deterministic ID sequence. Managed paths are at most 512 bytes and may end with one `/{id}` variable. The key must contain 1–128 ASCII letters, digits or `-_.~` and cannot be `.` or `..`. The same restriction applies to record keys. No percent decoding. Overlapping literal and parameter paths for the same method are rejected.
+- Execute 1–16 ordered actions per rule. Require one final `respond`. Earlier actions can use the following forms. Each `as` name follows the rule name syntax and can be bound once per rule.
+
+| Action | Required parameters | Result |
+| --- | --- | --- |
+| `generate_id` | `as` | Bind the next decimal string starting at `"1"`, skipping existing keys across collections. |
+| `store` | `collection`, `key`, `value` | Insert or replace a JSON record. Subsequent actions see the staged value. |
+| `retrieve` | `collection`, `key`, `as` | Bind a stored JSON value. A missing record fails with 404. |
+| `respond` | `status`, optional `json` | Render the reply and commit the sequence. A configured 4xx or 5xx still commits a successful action sequence. |
+
+Use references as entire scalar values in `key`, `value` or response `json`, including nested JSON values. Object keys and route fallbacks are literal. References do not interpolate into larger strings. Substituted values are never reinterpreted as templates.
+
+| Reference | Meaning |
+| --- | --- |
+| `"${request.body}"` | Complete parsed request JSON, including explicit null. When any rule uses this reference the route parses nonempty bodies as JSON. Reading an absent body yields 400 `missing_json`. |
+| `"${request.path.id}"` | Captured final path segment as a string. Requires a parameterized route. |
+| `"${vars.name}"` | A variable bound by an earlier action. JSON types are preserved. |
+
+Unknown collections, invalid references, incompatible paths and invalid action order fail at startup. Runtime failures leave records and generated IDs unchanged. Invalid dynamic keys give 422 `invalid_record_key`, missing records give 404 `record_not_found`, and excessive JSON expansion gives 422 `expanded_json_limit`. Each rendered value is limited to 1 MiB and must fit the JSON decoder's nesting limit. Retrieved values have a combined 4 MiB read budget per execution. Each instance holds at most 1,024 records and 4 MiB of compact JSON values across collections. Exceeding storage capacity returns 507 `instance_capacity`.

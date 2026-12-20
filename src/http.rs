@@ -1,6 +1,8 @@
 use crate::{
     MAX_BYTES, Scenario,
+    actions::{Failure, Records},
     engine::{Conditions, Decision, Fields, Miss, Reply},
+    instances::Registry,
 };
 use axum::{
     Router,
@@ -12,10 +14,21 @@ use axum::{
 use percent_encoding::percent_decode_str;
 use std::{collections::BTreeSet, error::Error, sync::Arc};
 
+use serde::Serialize;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+struct Runtime {
+    scenario: Scenario,
+    instances: Registry,
+}
+
 pub fn app(scenario: Scenario) -> Router {
     Router::new()
         .fallback(dispatch)
-        .with_state(Arc::new(scenario))
+        .with_state(Arc::new(Runtime {
+            scenario,
+            instances: Registry::default(),
+        }))
 }
 
 fn decode(s: &str) -> Result<String, ()> {
@@ -74,72 +87,205 @@ fn error(status: StatusCode, code: &'static str) -> Response {
         .into_response()
 }
 
-fn reply(response: &Reply) -> Response {
+fn reply(response: Reply) -> Response {
     // All status codes were range-checked before binding.
     let Ok(status) = StatusCode::from_u16(response.status) else {
         return error(StatusCode::INTERNAL_SERVER_ERROR, "invalid_status");
     };
-    match &response.json {
-        Some(json) => (
-            status,
-            [(header::CONTENT_TYPE, "application/json")],
-            json.clone(),
-        )
-            .into_response(),
+    match response.json {
+        Some(json) => (status, [(header::CONTENT_TYPE, "application/json")], json).into_response(),
         None => (status, Body::empty()).into_response(),
     }
 }
 
-async fn dispatch(State(scenario): State<Arc<Scenario>>, request: Request) -> Response {
-    let (parts, body) = request.into_parts();
-    let body = match to_bytes(body, MAX_BYTES).await {
-        Ok(body) => body,
-        Err(e)
-            if e.source()
-                .is_some_and(|e| e.is::<http_body_util::LengthLimitError>()) =>
-        {
-            return error(StatusCode::PAYLOAD_TOO_LARGE, "body_too_large");
-        }
-        Err(_) => return error(StatusCode::BAD_REQUEST, "invalid_body"),
-    };
-    let route = match scenario.route(parts.uri.path(), parts.method.as_str()) {
-        Ok(route) => route,
-        Err(Miss::Path) => return error(StatusCode::NOT_FOUND, "route_not_found"),
-        Err(Miss::Method(allow)) => {
-            return (
-                [(header::ALLOW, allow)],
-                error(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed"),
+fn failure(Failure(status, code): Failure) -> Response {
+    error(
+        StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+        code,
+    )
+}
+
+fn json(status: StatusCode, data: impl Serialize) -> Result<Response, Failure> {
+    let bytes = serde_json::to_vec(&data).map_err(|_| Failure(500, "serialization_failed"))?;
+    Ok((status, [(header::CONTENT_TYPE, "application/json")], bytes).into_response())
+}
+
+fn wrong_method(allow: &str) -> Response {
+    (
+        [(header::ALLOW, allow.to_owned())],
+        error(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed"),
+    )
+        .into_response()
+}
+
+fn parse_id(text: &str) -> Result<u64, Failure> {
+    text.parse::<u64>()
+        .ok()
+        .filter(|n| *n > 0 && n.to_string() == text)
+        .ok_or(Failure(404, "instance_not_found"))
+}
+
+fn admin(runtime: &Runtime, path: &str, method: &str, body: &[u8]) -> Result<Response, Failure> {
+    let registry = &runtime.instances;
+    let seed = runtime
+        .scenario
+        .initial
+        .as_ref()
+        .ok_or(Failure(404, "route_not_found"))?;
+    let mut parts = path.split('/');
+    let resource = (parts.next(), parts.next(), parts.next());
+    if parts.next().is_some() {
+        return Err(Failure(404, "route_not_found"));
+    }
+    let ok = StatusCode::OK;
+    if !body.is_empty() && !(resource == (Some("instances"), None, None) && method == "POST") {
+        return Err(Failure(400, "unexpected_body"));
+    }
+    match (resource, method) {
+        ((Some("instances"), None, None), "POST") => {
+            if !body.is_empty() {
+                let input: serde_json::Value =
+                    serde_json::from_slice(body).map_err(|_| Failure(400, "invalid_json"))?;
+                if input != serde_json::json!({})
+                    && input != serde_json::json!({"scenario":runtime.scenario.name})
+                {
+                    return Err(Failure(400, "invalid_scenario"));
+                }
+            }
+            json(
+                StatusCode::CREATED,
+                registry.create(seed, &runtime.scenario.name)?,
             )
-                .into_response();
         }
-    };
-    let Ok(query) = query_fields(parts.uri.query().unwrap_or_default()) else {
-        return error(StatusCode::BAD_REQUEST, "invalid_query");
-    };
-    let json = if route.needs_json() && !body.is_empty() {
-        match serde_json::from_slice(&body) {
-            Ok(value) => Some(value),
-            Err(_) => return error(StatusCode::BAD_REQUEST, "invalid_json"),
+        ((Some("instances"), None, None), "GET") => json(ok, registry.list()?),
+        ((Some("instances"), None, None), _) => Ok(wrong_method("GET, POST")),
+        ((Some("instances"), Some(id), None), "GET") => json(ok, registry.inspect(parse_id(id)?)?),
+        ((Some("instances"), Some(id), None), "DELETE") => {
+            registry.delete(parse_id(id)?)?;
+            Ok(StatusCode::NO_CONTENT.into_response())
         }
+        ((Some("instances"), Some(_), None), _) => Ok(wrong_method("DELETE, GET")),
+        ((Some("instances"), Some(id), Some("reset")), _) => {
+            if method != "POST" {
+                return Ok(wrong_method("POST"));
+            }
+            json(ok, registry.reset(parse_id(id)?, seed)?)
+        }
+        ((Some("instances"), Some(id), Some("interactions")), _) => {
+            if method != "GET" {
+                return Ok(wrong_method("GET"));
+            }
+            json(ok, registry.history(parse_id(id)?)?)
+        }
+        _ => Err(Failure(404, "route_not_found")),
+    }
+}
+
+async fn read_body(body: Body) -> Result<axum::body::Bytes, Failure> {
+    to_bytes(body, MAX_BYTES).await.map_err(|e| {
+        if e.source()
+            .is_some_and(|e| e.is::<http_body_util::LengthLimitError>())
+        {
+            Failure(413, "body_too_large")
+        } else {
+            Failure(400, "invalid_body")
+        }
+    })
+}
+
+fn normalize(
+    parts: &axum::http::request::Parts,
+    body: &[u8],
+    needs_json: bool,
+) -> Result<Conditions, Failure> {
+    let query = query_fields(parts.uri.query().unwrap_or_default())
+        .map_err(|_| Failure(400, "invalid_query"))?;
+    let json = if needs_json && !body.is_empty() {
+        Some(serde_json::from_slice(body).map_err(|_| Failure(400, "invalid_json"))?)
     } else {
         None
     };
-    let request = Conditions {
+    Ok(Conditions {
         headers: header_fields(&parts.headers),
         query,
         json,
+    })
+}
+
+async fn dispatch(State(runtime): State<Arc<Runtime>>, request: Request) -> Response {
+    serve(&runtime, request).await.unwrap_or_else(failure)
+}
+
+async fn serve(runtime: &Runtime, request: Request) -> Result<Response, Failure> {
+    let (parts, body) = request.into_parts();
+    let method = parts.method.as_str();
+    let path = parts.uri.path();
+    let scenario = &runtime.scenario;
+    let (path, ticket) = if scenario.initial.is_some() {
+        if let Some(admin_path) = path.strip_prefix("/admin/v1/") {
+            return admin(runtime, admin_path, method, &read_body(body).await?);
+        }
+        let prefix = path
+            .strip_prefix("/instances/")
+            .ok_or(Failure(404, "route_not_found"))?;
+        let (id, relative) = prefix.split_at(prefix.find('/').unwrap_or(prefix.len()));
+        let ticket = runtime.instances.ticket(parse_id(id)?)?;
+        (
+            if relative.is_empty() { "/" } else { relative },
+            Some(ticket),
+        )
+    } else {
+        (path, None)
     };
-    let (name, response) = match route.decide(&request) {
-        Decision::Matched(rule) => (rule.name.as_str(), reply(&rule.reply)),
-        Decision::Fallback(Some(fallback)) => ("<fallback>", reply(fallback)),
-        Decision::Fallback(None) => return error(StatusCode::NOT_FOUND, "no_matching_rule"),
+
+    // Never hold a lock while waiting for the client. A reset invalidates this ticket.
+    let bytes = read_body(body).await;
+    let mut allow = None;
+    let mut pattern = None;
+    let mut input = Conditions::default();
+    let mut path_id = None;
+    let selection = bytes.and_then(|body| {
+        let route = scenario.route(path, method).map_err(|miss| match miss {
+            Miss::Path => Failure(404, "route_not_found"),
+            Miss::Method(methods) => {
+                allow = Some(methods);
+                Failure(405, "method_not_allowed")
+            }
+        })?;
+        pattern = Some(route.path.as_str());
+        path_id = route.capture(path);
+        input = normalize(&parts, &body, route.needs_json())?;
+        Ok(route.decide(&input))
+    });
+    let name = match &selection {
+        Ok(Decision::Matched(rule)) => Some(rule.name.as_str()),
+        _ => None,
     };
+    let execute = |records: Option<&mut Records>| match selection? {
+        Decision::Matched(rule) => rule.program.execute(records, path_id, input.json.as_ref()),
+        Decision::Fallback(Some(reply)) => Ok(reply.clone()),
+        Decision::Fallback(None) => Err(Failure(404, "no_matching_rule")),
+    };
+    let result = if let Some(ticket) = ticket {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as u64;
+        ticket.commit(now, method, pattern, name, |records| execute(Some(records)))
+    } else {
+        execute(None)
+    };
+    if let (Err(Failure(405, _)), Some(allowed)) = (&result, allow) {
+        return Ok(wrong_method(&allowed));
+    }
+    let response = result?;
     eprintln!(
-        "scenario={} route={} {} rule={name} status={}",
+        "scenario={} route={} {} rule={} status={}",
         scenario.name,
-        route.method,
-        route.path,
-        response.status().as_u16()
+        method,
+        pattern.unwrap_or("<unknown>"),
+        name.unwrap_or("<fallback>"),
+        response.status
     );
-    response
+    Ok(reply(response))
 }
