@@ -22,11 +22,11 @@ cargo build --locked --release
 [CI](../.github/workflows/ci.yml) uses GitHub Actions on pull requests and pushes to main with read-only repository access. Run formatting and Clippy on Linux, and the test suite including the reporting example on Linux and Windows. Build the release binary on both platforms. The normal Rust suite uses ephemeral ports and works without Docker. The Linux job also runs the following Docker release checks from the repository root.
 
 ```sh
-docker build --tag bis:0.2.0 .
+docker build --tag bis:0.3.0 .
 cargo test --locked --test http docker::image_contract -- --ignored --exact
 ```
 
-Confirm one Docker test ran and passed. It launches temporary read-only containers on dynamically assigned host loopback ports. It verifies the default static scenario, managed lifecycle, mounted example and invalid startup, then removes the containers. The test uses a local engine and local image. Review both base image digests for updates at release time. Keep the image tag aligned with Cargo.toml, CI and the README. Registry publication is separate.
+Confirm one Docker test ran and passed. It launches temporary read-only containers on dynamically assigned host loopback ports. It verifies the default static scenario, managed lifecycle, timed reporting workflow, mounted example and invalid startup, then removes the containers. The test uses a local engine and local image. Review both base image digests for updates at release time. Keep the image tag aligned with Cargo.toml, CI and the README. Registry publication is separate.
 
 ## Release procedure
 

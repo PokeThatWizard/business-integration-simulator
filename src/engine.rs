@@ -40,6 +40,7 @@ pub(crate) enum Miss {
 }
 
 pub(crate) struct Route {
+    pub index: usize,
     pub method: String,
     pub path: String,
     pub rules: Vec<Rule>,
@@ -63,6 +64,8 @@ pub(crate) type Fields = BTreeMap<String, String>;
 
 #[derive(Default, Debug, PartialEq)]
 pub(crate) struct Conditions {
+    pub record: Option<crate::workflow::RecordMatch>,
+    pub request_number: Option<u64>,
     pub headers: Fields,
     pub query: Fields,
     pub json: Option<Value>,
@@ -71,6 +74,16 @@ pub(crate) struct Conditions {
 impl Conditions {
     // Requires a single occurrence of each requested field. The adapter removes repeats.
     pub fn matches(&self, actual: &Self) -> bool {
+        self.record
+            .as_ref()
+            .is_none_or(|r| actual.record.as_ref() == Some(r))
+            && self
+                .request_number
+                .is_none_or(|n| actual.request_number == Some(n))
+            && self.matches_input(actual)
+    }
+
+    fn matches_input(&self, actual: &Self) -> bool {
         self.headers
             .iter()
             .all(|(k, v)| actual.headers.get(k) == Some(v))
@@ -85,6 +98,17 @@ impl Conditions {
     }
 
     pub fn overlaps(&self, other: &Self) -> bool {
+        if matches!((self.request_number,other.request_number),(Some(a),Some(b)) if a!=b) {
+            return false;
+        }
+        if let (Some(a), Some(b)) = (&self.record, &other.record)
+            && a.collection == b.collection
+            && a.key == b.key
+            && a.field == b.field
+            && a.equals != b.equals
+        {
+            return false;
+        }
         self.headers
             .iter()
             .all(|(k, v)| other.headers.get(k).is_none_or(|w| w == v))
@@ -122,8 +146,21 @@ impl Route {
             .any(|r| r.conditions.json.is_some() || r.program.needs_body())
     }
 
-    pub fn decide(&self, request: &Conditions) -> Decision<'_> {
-        match self.rules.iter().find(|r| r.conditions.matches(request)) {
+    pub fn decide(
+        &self,
+        request: &Conditions,
+        records: Option<&Records>,
+        path: Option<&str>,
+        number: Option<u64>,
+    ) -> Decision<'_> {
+        match self.rules.iter().find(|r| {
+            let when = &r.conditions;
+            when.matches_input(request)
+                && when.request_number.is_none_or(|n| Some(n) == number)
+                && when.record.as_ref().is_none_or(|condition| {
+                    records.is_some_and(|data| condition.matches(data, path))
+                })
+        }) {
             Some(rule) => Decision::Matched(rule),
             None => Decision::Fallback(self.fallback.as_ref()),
         }
@@ -174,7 +211,8 @@ mod tests {
                             }
                         }
                         for _ in 0..2 {
-                            let actual = match scenario.routes[0].decide(&request) {
+                            let actual = match scenario.routes[0].decide(&request, None, None, None)
+                            {
                                 Decision::Matched(r) => Some((r.name.as_str(), r.priority)),
                                 Decision::Fallback(_) => None,
                             };

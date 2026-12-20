@@ -1,6 +1,6 @@
 # Scenario configuration and HTTP behavior
 
-Choose [schema 1](#schema-1) for static, direct URLs or [schema 2](#schema-2) for the management API and isolated instances. Supply one UTF-8 YAML file with `bis --config <path>`. Restart to load edits. See the [complete reporting scenario](../examples/reporting.yaml) and [request examples](../README.md).
+Choose [schema 1](#schema-1) for static, direct URLs, [schema 2](#schema-2) for isolated instances or [schema 3](#schema-3) for workflows. Supply one UTF-8 YAML file with `bis --config <path>`. Restart to load edits. See the [complete reporting scenario](../examples/reporting.yaml) and [request examples](../README.md).
 
 ```yaml
 schema_version: 1
@@ -60,7 +60,7 @@ This rule requires all three conditions. A POST to `/check?client=001` with `X-M
 | 400 | `invalid_json` | Nonempty body fails required JSON parsing. |
 | 404 | `no_matching_rule` | No winning rule or explicit fallback. |
 
-The HTTP stack can reject malformed framing before dispatch. Invalid files and bind failures exit nonzero. Startup errors identify the file or address. Request diagnostics on stderr identify rule selection or failure and status without logging payloads, headers or query strings. Only schema 2 instances retain interaction history.
+The HTTP stack can reject malformed framing before dispatch. Invalid files and bind failures exit nonzero. Startup errors identify the file or address. Request diagnostics on stderr identify rule selection or failure and status without logging payloads, headers or query strings. Schema 2 and 3 instances retain interaction history.
 
 ## Schema 2
 
@@ -86,3 +86,52 @@ Use references as entire scalar values in `key`, `value` or response `json`, inc
 | `"${vars.name}"` | A variable bound by an earlier action. JSON types are preserved. |
 
 Unknown collections, invalid references, incompatible paths and invalid action order fail at startup. Runtime failures leave records and generated IDs unchanged. Invalid dynamic keys give 422 `invalid_record_key`, missing records give 404 `record_not_found`, and excessive JSON expansion gives 422 `expanded_json_limit`. Each rendered value is limited to 1 MiB and must fit the JSON decoder's nesting limit. Retrieved values have a combined 4 MiB read budget per execution. Each instance holds at most 1,024 records and 4 MiB of compact JSON values across collections. Exceeding storage capacity returns 507 `instance_capacity`.
+
+## Schema 3
+
+Use `schema_version: 3` with the schema 2 fields including `initial_data`. Add one required `workflow` mapping. See the [complete reporting workflow](../examples/reporting-workflow.yaml), [walkthrough](../README.md#try-a-reporting-workflow) and [controls](management-api.md#workflow-controls). There are no changes to schemas 1 and 2.
+
+```yaml
+workflow:
+  clock: virtual
+  events:
+    finish:
+      collection: jobs
+      when: { state: pending }
+      set: { state: complete }
+      manual: true
+      webhook: http://127.0.0.1:8123/notify
+```
+
+Declare 1–128 named events. Event names follow the rule name syntax. Each event must reference an existing collection. Each event targets the key supplied by the schedule or control. At execution, read the current JSON object at that key. Optional `when` requires all listed top-level fields to exist and equal the supplied JSON values. Apply the nonempty `set` mapping as one shallow update, preserving other fields. Both maps use literal JSON and nonempty field names. A nested object replaces the entire previous field. Omit `manual` or set it to false to disallow triggering through the API. Scheduled events are independent of this flag.
+
+### Actions and conditions
+
+| Form | Behavior |
+| --- | --- |
+| `schedule: { event: finish, key: "${vars.id}", after_ms: 5000 }` | Queue an event at a positive integer delay from the current workflow time. Use a valid literal key or schema 2 key reference. The key is captured now. The record is read at execution. |
+| `list: { collection: jobs, as: all }` | Bind an object mapping all keys to their records in lexicographic key order. Use `json: "${vars.all}"` to return a batch. The existing read and response limits apply. |
+| `when: { request_number: 1 }` | Match exactly the first normalized request to this route in this instance. Use a positive integer. All captured IDs on one route share a counter. |
+| `when: { record: { collection: jobs, key: "${request.path.id}", field: state, equals: complete } }` | Match an existing top-level field by exact JSON equality. Use a literal key or the captured ID. Missing records or fields do not match, including when comparing with null. |
+
+Combine conditions under one rule's `when`. Existing priority and tie-breaking rules apply. Count once after successful routing and input normalization, before selection. Fallbacks and action failures consume that attempt. Malformed input rejected during normalization does not. Counter state resets with the instance.
+
+### Clock and failure behavior
+
+Use `clock: virtual` to start at zero and move only through the controls API. Use `clock: real` to measure monotonic elapsed milliseconds from creation or reset. A background timer wakes for due work even without incoming requests. Due events also run before the next simulation decision. Workflow time does not control the integrator's polling interval.
+
+Events run in ascending deadline order, then insertion order. A large advance visits every due deadline before reaching its target. A reset discards the old queue. Events cannot schedule additional work. Each instance holds up to 256 pending events. Overflow returns 507 `event_limit`. Millisecond values and counters are unsigned 64-bit integers. Clock addition overflow returns 422 `clock_overflow`. Schedule failures roll back every action in that rule, including earlier schedules, writes and generated IDs.
+
+A scheduled event that fails consumes its queue entry and records the error. Other events continue. Missing records produce 404 `record_not_found`, non-object values 422 `record_not_object`, unmet guards 409 `condition_failed`. Existing storage limits apply. No webhook is emitted for a failed event.
+
+### Local webhooks
+
+Optionally supply a fixed `webhook` per event. Only `http://127.0.0.1:PORT/path` is supported, with an explicit positive port, a path of up to 512 bytes starting with a single slash, and no credentials, query, fragment or redirects. Only use a trusted receiver. In Docker, loopback is inside the container's network namespace. The bundled scenarios omit webhooks.
+
+After an event succeeds, the simulator queues one JSON POST. A sample payload follows.
+
+```json
+{"instance_id":1,"generation":0,"event":"finish","key":"1","time_ms":5000}
+```
+
+The key identifies the affected record. Keep it synthetic. Headers, trade data and stored objects are excluded. Each instance delivers in order with one in-flight request, 64 queued notifications and a two-second real-time deadline per attempt through receipt of response headers. A 2xx is success. Other statuses, timeouts, connection failures and full queues are recorded without retries or rollback. Reset and deletion cancel queued work and stop the worker. A receiver may already have observed an in-flight POST. Use the generation to distinguish it.

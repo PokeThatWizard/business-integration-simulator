@@ -6,6 +6,7 @@ RUN cargo build --locked --release --bin bis
 
 FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
 COPY --from=build /build/target/release/bis /usr/local/bin/bis
+COPY examples/reporting-workflow.yaml /etc/bis/workflow.yaml
 COPY LICENSE /usr/share/doc/bis/LICENSE
 COPY examples/reporting.yaml /etc/bis/scenario.yaml
 COPY examples/reporting-stateful.yaml /etc/bis/stateful.yaml

@@ -202,3 +202,50 @@ fn managed_record_limit_is_validated_at_startup() {
             .contains("instance_capacity")
     );
 }
+
+#[test]
+fn rejects_invalid_workflows_and_untrusted_destinations() {
+    const SCENARIO: &str = include_str!("../examples/reporting-workflow.yaml");
+    assert!(load(SCENARIO).unwrap().warnings().is_empty());
+    for (from, to) in [
+        ("schema_version: 3", "schema_version: 2"),
+        ("clock: virtual", "clock: other"),
+        ("event: accept", "event: missing"),
+        ("after_ms: 5000", "after_ms: 0"),
+        ("after_ms: 5000", "after_ms: -2"),
+        ("request_number: 1", "request_number: 0"),
+        ("collection: reports", "collection: missing"),
+        ("set: { technical: ACCEPTED }", "set: {}"),
+        ("manual: true", "manual: null"),
+        ("event: reject", "unknown: reject"),
+        (
+            "list: { collection: reports, as: all }",
+            "list: [reports, all]",
+        ),
+        ("field: validation", "field: ''"),
+        ("field: validation", "field: validation, extra: true"),
+    ] {
+        let doc = SCENARIO.replace(from, to);
+        assert_ne!(doc, SCENARIO);
+        assert!(load(&doc).is_err(), "accepted {to}");
+    }
+    let add = |url: &str| {
+        SCENARIO.replace(
+            "manual: true",
+            &format!("manual: true\n      webhook: '{url}'"),
+        )
+    };
+    load(&add("http://127.0.0.1:8123/notify")).unwrap();
+    for invalid in [
+        "http://localhost:8123/",
+        "https://127.0.0.1:8123/",
+        "http://127.0.0.1:0/",
+        "http://127.0.0.1:80@other:80/",
+        "http://127.0.0.1:8123/notify?secret=a",
+        "http://127.0.0.1:8123//other",
+        "http://192.0.2.1:80/",
+        "http://127.0.0.1:9000/#frag",
+    ] {
+        assert!(load(&add(invalid)).is_err(), "accepted {invalid}");
+    }
+}

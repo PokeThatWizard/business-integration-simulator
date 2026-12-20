@@ -95,6 +95,9 @@ fn image_contract() {
     let managed = Container::run(None, &["--config", "/etc/bis/stateful.yaml"]);
     super::managed::check_lifecycle(managed.address());
 
+    let workflow = Container::run(None, &["--config", "/etc/bis/workflow.yaml"]);
+    super::workflow::check_workflows(workflow.address());
+
     let invalid = Container::start(Some("duplicate.yaml"));
     let deadline = Instant::now() + TIMEOUT;
     loop {

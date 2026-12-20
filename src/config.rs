@@ -27,7 +27,7 @@ fn parse(text: &str) -> Result<Value, String> {
 }
 
 // Missing fields use Default::default(). A present null must still be deserialized.
-fn present<'de, D, T>(d: D) -> Result<Option<T>, D::Error>
+pub(crate) fn present<'de, D, T>(d: D) -> Result<Option<T>, D::Error>
 where
     D: Deserializer<'de>,
     T: Deserialize<'de>,
@@ -43,6 +43,8 @@ struct File {
     routes: Vec<RouteDef>,
     #[serde(default, deserialize_with = "present")]
     initial_data: Option<Initial>,
+    #[serde(default, deserialize_with = "present")]
+    workflow: Option<crate::workflow::Definition>,
 }
 
 #[derive(Deserialize)]
@@ -69,6 +71,10 @@ struct RuleDef {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct When {
+    #[serde(default, deserialize_with = "present")]
+    record: Option<crate::workflow::RecordMatch>,
+    #[serde(default, deserialize_with = "present")]
+    request_number: Option<u64>,
     #[serde(default, deserialize_with = "present")]
     headers: Option<Fields>,
     #[serde(default, deserialize_with = "present")]
@@ -109,8 +115,18 @@ fn valid_path(path: &str) -> bool {
 }
 
 impl When {
-    fn validate(self) -> Result<Conditions, String> {
-        if self.headers.is_none() && self.query.is_none() && self.json.is_none() {
+    fn validate(self, seed: Option<&Records>, capture: bool) -> Result<Conditions, String> {
+        if self.request_number.is_some() || self.record.is_some() {
+            let seed = seed
+                .filter(|s| s.flow.is_some())
+                .ok_or("state and count conditions require schema 3")?;
+            if self.request_number == Some(0) {
+                return Err("request_number must be positive".into());
+            }
+            if let Some(record) = &self.record {
+                record.validate(seed, capture)?;
+            }
+        } else if self.headers.is_none() && self.query.is_none() && self.json.is_none() {
             return Err("when requires headers, query or json".into());
         }
         let mut headers = Fields::new();
@@ -140,6 +156,8 @@ impl When {
             return Err("query requires at least one entry and nonempty names".into());
         }
         Ok(Conditions {
+            record: self.record,
+            request_number: self.request_number,
             headers,
             query: self.query.unwrap_or_default(),
             json: self.json,
@@ -181,7 +199,7 @@ impl RuleDef {
         let program = Program::compile(self.actions, initial, capture)?;
         let conditions = self
             .when
-            .map(When::validate)
+            .map(|when| when.validate(initial, capture))
             .transpose()?
             .unwrap_or_default();
         Ok(Rule {
@@ -196,6 +214,7 @@ impl RuleDef {
 impl RouteDef {
     fn validate(
         self,
+        index: usize,
         warnings: &mut Vec<String>,
         initial: Option<&Records>,
     ) -> Result<Route, String> {
@@ -238,6 +257,7 @@ impl RouteDef {
             .transpose()
             .map_err(|e| format!("fallback.{e}"))?;
         let mut route = Route {
+            index,
             method: self.method,
             path: self.path,
             rules,
@@ -283,7 +303,7 @@ fn diagnose(route: &Route, warnings: &mut Vec<String>) {
 
 // Serde also accepts positional arrays for structs. Only the three ordered lists
 // and arbitrary JSON payloads may contain arrays in a scenario.
-fn check_shape(value: &Value, path: &str) -> Result<(), String> {
+fn check_shape(value: &Value, path: &str, workflows: bool) -> Result<(), String> {
     let Some(fields) = value.as_object() else {
         return Err(format!("{path} must be a mapping"));
     };
@@ -294,11 +314,29 @@ fn check_shape(value: &Value, path: &str) -> Result<(), String> {
                     .as_array()
                     .ok_or_else(|| format!("{path}.{field} must be a list"))?;
                 for (i, item) in items.iter().enumerate() {
-                    check_shape(item, &format!("{path}.{field}[{i}]"))?;
+                    check_shape(item, &format!("{path}.{field}[{i}]"), workflows)?;
                 }
             }
-            "respond" | "when" | "fallback" | "store" | "generate_id" | "retrieve" => {
-                check_shape(child, &format!("{path}.{field}"))?
+            "schedule" | "list" if !workflows => {
+                return Err(format!(
+                    "{path}: unknown variant {field} (requires schema 3)"
+                ));
+            }
+            "workflow" => {
+                let Some(workflow) = child.as_object() else {
+                    return Err("workflow must be a mapping".into());
+                };
+                if let Some(events) = workflow.get("events").and_then(Value::as_object) {
+                    for (name, event) in events {
+                        if !event.is_object() {
+                            return Err(format!("workflow.events.{name} must be a mapping"));
+                        }
+                    }
+                }
+            }
+            "schedule" | "list" | "record" | "respond" | "when" | "fallback" | "store"
+            | "generate_id" | "retrieve" => {
+                check_shape(child, &format!("{path}.{field}"), workflows)?
             }
             _ => {}
         }
@@ -309,18 +347,30 @@ fn check_shape(value: &Value, path: &str) -> Result<(), String> {
 pub fn load(text: &str) -> Result<Scenario, String> {
     // Resolve YAML scalar types before typed deserialization to avoid string/number coercion.
     let value = parse(text)?;
-    check_shape(&value, "scenario")?;
+    check_shape(&value, "scenario", value["schema_version"] == 3)?;
     let file: File = serde_path_to_error::deserialize(value).map_err(|e| e.to_string())?;
+    if file.schema_version != 3 && file.workflow.is_some() {
+        return Err("workflow requires schema 3".into());
+    }
     let initial = match (file.schema_version, file.initial_data) {
         (1, None) => None,
-        (1, Some(_)) => return Err("initial_data requires schema_version 2".into()),
+        (1, Some(_)) => return Err("initial_data requires schema_version 2 or 3".into()),
         (2, Some(data)) => Some(Records::new(data)?),
         (2, None) => {
             return Err(
                 "schema_version 2 requires initial_data (use {} for no collections)".into(),
             );
         }
-        _ => return Err("schema_version must be 1 or 2".into()),
+        (3, Some(data)) => {
+            let mut records = Records::new(data)?;
+            records.flow = Some(crate::workflow::Flow::new(
+                file.workflow.ok_or("schema 3 requires workflow")?,
+                &records,
+            )?);
+            Some(records)
+        }
+        (3, None) => return Err("schema 3 requires initial_data".into()),
+        _ => return Err("schema_version must be 1, 2 or 3".into()),
     };
     check_name(&file.name)?;
     if !(1..=MAX_ITEMS).contains(&file.routes.len()) {
@@ -337,7 +387,7 @@ pub fn load(text: &str) -> Result<Scenario, String> {
             ));
         }
         let route = def
-            .validate(&mut warnings, initial.as_ref())
+            .validate(i, &mut warnings, initial.as_ref())
             .map_err(|e| format!("routes[{i}].{e}"))?;
         if routes.iter().any(|other: &Route| {
             other.method == route.method

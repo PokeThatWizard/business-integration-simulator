@@ -1,11 +1,18 @@
 use crate::{
     actions::{Failure, Records},
     engine::Reply,
+    webhook::{self, Notice},
+    workflow::{self, Clock, Control, Job},
 };
 use serde::Serialize;
 use std::{
     collections::{BTreeMap, VecDeque},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, Weak},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+use tokio::{
+    sync::{Notify, mpsc},
+    task::AbortHandle,
 };
 
 const MAX_INSTANCES: usize = 32;
@@ -28,6 +35,8 @@ struct Handles {
 }
 
 struct Instance {
+    epoch: Instant,
+    workers: Workers,
     scenario: String,
     id: u64,
     generation: u64,
@@ -38,6 +47,8 @@ struct Instance {
 
 #[derive(Serialize)]
 pub(crate) struct Summary {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    workflow: Option<workflow::Status>,
     scenario: String,
     id: u64,
     base_path: String,
@@ -49,6 +60,7 @@ pub(crate) struct Summary {
 impl Instance {
     fn summary(&self) -> Summary {
         Summary {
+            workflow: self.data.flow.as_ref().map(|f| f.status()),
             scenario: self.scenario.clone(),
             id: self.id,
             base_path: format!("/instances/{}", self.id),
@@ -61,6 +73,8 @@ impl Instance {
 
 #[derive(Clone, Serialize)]
 pub(crate) struct Interaction {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    time_ms: Option<u64>,
     correlation_id: String,
     instance_id: u64,
     generation: u64,
@@ -78,6 +92,204 @@ pub(crate) struct Ticket {
     generation: u64,
 }
 
+// Workers hold weak handles between operations. Reset drops the entire generation.
+#[derive(Default)]
+struct Workers {
+    wake: Arc<Notify>,
+    timer: Option<AbortHandle>,
+    sender: Option<mpsc::Sender<Notice>>,
+    delivery: Option<AbortHandle>,
+}
+
+impl Drop for Workers {
+    fn drop(&mut self) {
+        for handle in [&self.timer, &self.delivery].into_iter().flatten() {
+            handle.abort();
+        }
+    }
+}
+
+type WeakHandle = Weak<Mutex<Option<Instance>>>;
+
+fn current<T>(
+    handle: &WeakHandle,
+    generation: u64,
+    action: impl FnOnce(&mut Instance) -> T,
+) -> Option<T> {
+    let handle = handle.upgrade()?;
+    let mut slot = handle.lock().ok()?;
+    let instance = slot.as_mut().filter(|i| i.generation == generation)?;
+    Some(action(instance))
+}
+
+async fn timer(handle: WeakHandle, generation: u64, wake: Arc<Notify>) {
+    loop {
+        let Some(delay) = current(&handle, generation, |i| {
+            i.sync_clock();
+            let flow = i.data.flow.as_ref()?;
+            Some(flow.deadline()?.saturating_sub(flow.now))
+        }) else {
+            return;
+        };
+        match delay {
+            None => wake.notified().await,
+            Some(ms) => tokio::select! {
+                _=wake.notified()=>{},
+                _=tokio::time::sleep(Duration::from_millis(ms.min(86_400_000)))=>{},
+            },
+        }
+    }
+}
+
+async fn deliveries(handle: WeakHandle, mut receiver: mpsc::Receiver<Notice>) {
+    while let Some(notice) = receiver.recv().await {
+        if current(&handle, notice.generation, |_| ()).is_none() {
+            break;
+        }
+        let result = webhook::deliver(&notice).await;
+        current(&handle, notice.generation, |i| {
+            i.delivery_result(&notice, result)
+        });
+    }
+}
+
+pub(crate) fn timestamp() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
+}
+
+struct Entry<'a> {
+    timestamp_ms: u64,
+    time_ms: Option<u64>,
+    method: &'a str,
+    route: Option<&'a str>,
+    rule: Option<&'a str>,
+    status: u16,
+    outcome: &'static str,
+}
+
+impl Instance {
+    fn start(&mut self, handle: &Handle) {
+        self.workers = Workers::default();
+        self.epoch = Instant::now();
+        let Some(flow) = &self.data.flow else { return };
+        let workers = &mut self.workers;
+        if flow.definition.clock == Clock::Real {
+            let task = timer(
+                Arc::downgrade(handle),
+                self.generation,
+                workers.wake.clone(),
+            );
+            workers.timer = Some(tokio::spawn(task).abort_handle());
+        }
+        if flow.definition.events.values().any(|e| e.webhook.is_some()) {
+            let (sender, receiver) = mpsc::channel(64);
+            workers.sender = Some(sender);
+            workers.delivery =
+                Some(tokio::spawn(deliveries(Arc::downgrade(handle), receiver)).abort_handle());
+        }
+    }
+
+    fn sync_clock(&mut self) {
+        if self
+            .data
+            .flow
+            .as_ref()
+            .is_some_and(|f| f.definition.clock == Clock::Real)
+        {
+            self.advance(self.epoch.elapsed().as_millis() as u64);
+        }
+    }
+
+    fn advance(&mut self, target: u64) {
+        while let Some(job) = self.data.flow.as_mut().and_then(|f| f.next_due(target)) {
+            // Failure consumes just this job. The history entry records why.
+            let _ = self.event(job);
+        }
+    }
+
+    fn event(&mut self, job: Job) -> Result<(), Failure> {
+        let flow = self.data.flow.as_ref().ok_or(NOT_FOUND)?;
+        let time_ms = flow.now;
+        let definition = flow.definition.clone();
+        let event = definition
+            .events
+            .get(&job.event)
+            .ok_or(Failure(404, "event_not_found"))?;
+        if self.sequence == u64::MAX {
+            return Err(EXHAUSTED);
+        }
+        let result = workflow::apply(event, &job.key, &mut self.data);
+        let (status, outcome) = match &result {
+            Ok(()) => (200, "applied"),
+            Err(Failure(status, reason)) => (*status, *reason),
+        };
+        self.record(Entry {
+            timestamp_ms: timestamp(),
+            time_ms: Some(time_ms),
+            method: "EVENT",
+            route: None,
+            rule: Some(&job.event),
+            status,
+            outcome,
+        });
+        result?;
+        if let Some(target) = &event.webhook {
+            let notice = Notice {
+                generation: self.generation,
+                instance_id: self.id,
+                event: job.event,
+                key: job.key,
+                time_ms,
+                target: target.clone(),
+            };
+            if let Some(sender) = &self.workers.sender
+                && let Err(error) = sender.try_send(notice)
+            {
+                self.delivery_result(&error.into_inner(), (503, "webhook_queue_full"));
+            }
+        }
+        Ok(())
+    }
+
+    fn delivery_result(&mut self, notice: &Notice, (status, outcome): (u16, &'static str)) {
+        self.record(Entry {
+            timestamp_ms: timestamp(),
+            time_ms: Some(notice.time_ms),
+            method: "WEBHOOK",
+            route: None,
+            rule: Some(&notice.event),
+            status,
+            outcome,
+        });
+    }
+
+    fn record(&mut self, entry: Entry<'_>) {
+        let Some(sequence) = self.sequence.checked_add(1) else {
+            return;
+        };
+        self.sequence = sequence;
+        if self.history.len() == MAX_HISTORY {
+            self.history.pop_front();
+        }
+        self.history.push_back(Interaction {
+            correlation_id: format!("{}-{sequence}", self.id),
+            instance_id: self.id,
+            generation: self.generation,
+            sequence,
+            timestamp_ms: entry.timestamp_ms,
+            time_ms: entry.time_ms,
+            method: entry.method.chars().take(32).collect(),
+            route: entry.route.map(str::to_owned),
+            rule: entry.rule.map(str::to_owned),
+            status: entry.status,
+            outcome: entry.outcome,
+        });
+    }
+}
+
 impl Registry {
     pub fn create(&self, seed: &Records, scenario: &str) -> Result<Summary, Failure> {
         let data = seed.clone();
@@ -87,7 +299,9 @@ impl Registry {
         }
         let id = handles.sequence.checked_add(1).ok_or(EXHAUSTED)?;
         handles.sequence = id;
-        let instance = Instance {
+        let mut instance = Instance {
+            workers: Workers::default(),
+            epoch: Instant::now(),
             scenario: scenario.into(),
             id,
             generation: 0,
@@ -95,10 +309,14 @@ impl Registry {
             sequence: 0,
             history: VecDeque::new(),
         };
+        let handle = Arc::new(Mutex::new(None));
         let result = instance.summary();
-        handles
-            .live
-            .insert(id, Arc::new(Mutex::new(Some(instance))));
+        {
+            let mut slot = handle.lock().map_err(|_| UNAVAILABLE)?;
+            instance.start(&handle);
+            *slot = Some(instance);
+        }
+        handles.live.insert(id, handle);
         Ok(result)
     }
 
@@ -119,7 +337,9 @@ impl Registry {
     ) -> Result<T, Failure> {
         let handle = self.handle(id)?;
         let mut slot = handle.lock().map_err(|_| UNAVAILABLE)?;
-        f(slot.as_mut().ok_or(NOT_FOUND)?)
+        let i = slot.as_mut().ok_or(NOT_FOUND)?;
+        i.sync_clock();
+        f(i)
     }
 
     pub fn list(&self) -> Result<Vec<Summary>, Failure> {
@@ -133,7 +353,8 @@ impl Registry {
             .collect();
         let mut result = Vec::new();
         for handle in handles {
-            if let Some(instance) = handle.lock().map_err(|_| UNAVAILABLE)?.as_ref() {
+            if let Some(instance) = handle.lock().map_err(|_| UNAVAILABLE)?.as_mut() {
+                instance.sync_clock();
                 result.push(instance.summary());
             }
         }
@@ -149,11 +370,13 @@ impl Registry {
     }
 
     pub fn reset(&self, id: u64, seed: &Records) -> Result<Summary, Failure> {
-        self.with(id, |i| {
-            i.generation = i.generation.checked_add(1).ok_or(EXHAUSTED)?;
-            i.data = seed.clone();
-            Ok(i.summary())
-        })
+        let handle = self.handle(id)?;
+        let mut slot = handle.lock().map_err(|_| UNAVAILABLE)?;
+        let i = slot.as_mut().ok_or(NOT_FOUND)?;
+        i.generation = i.generation.checked_add(1).ok_or(EXHAUSTED)?;
+        i.data = seed.clone();
+        i.start(&handle);
+        Ok(i.summary())
     }
 
     pub fn delete(&self, id: u64) -> Result<(), Failure> {
@@ -185,50 +408,96 @@ impl Registry {
 }
 
 impl Ticket {
-    // All synchronous work for this request and the corresponding evidence share one lock.
-    pub fn commit(
+    fn access<T>(
+        self,
+        action: impl FnOnce(&mut Instance) -> Result<T, Failure>,
+    ) -> Result<T, Failure> {
+        let mut slot = self.handle.lock().map_err(|_| UNAVAILABLE)?;
+        let instance = slot.as_mut().ok_or(NOT_FOUND)?;
+        if instance.generation != self.generation {
+            return Err(Failure(409, "instance_reset"));
+        }
+        instance.sync_clock();
+        action(instance)
+    }
+
+    pub fn control(self, input: Control) -> Result<Summary, Failure> {
+        self.access(|i| {
+            let flow = i
+                .data
+                .flow
+                .as_ref()
+                .ok_or(Failure(404, "route_not_found"))?;
+            match input {
+                Control::Advance { advance_ms } => {
+                    if flow.definition.clock != Clock::Virtual {
+                        return Err(Failure(409, "real_clock"));
+                    }
+                    let target = flow
+                        .now
+                        .checked_add(advance_ms)
+                        .ok_or(Failure(422, "clock_overflow"))?;
+                    i.advance(target);
+                }
+                Control::Trigger { trigger, key } => {
+                    if !crate::actions::valid_key(&key) {
+                        return Err(Failure(422, "invalid_record_key"));
+                    }
+                    if !flow
+                        .definition
+                        .events
+                        .get(&trigger)
+                        .is_some_and(|e| e.manual)
+                    {
+                        return Err(Failure(404, "event_not_found"));
+                    }
+                    i.event(Job {
+                        event: trigger,
+                        key,
+                    })?;
+                }
+            }
+            Ok(i.summary())
+        })
+    }
+
+    pub fn commit<'a>(
         self,
         timestamp_ms: u64,
         method: &str,
         route: Option<&str>,
-        rule: Option<&str>,
-        execute: impl FnOnce(&mut Records) -> Result<Reply, Failure>,
+        execute: impl FnOnce(&mut Records) -> (Option<&'a str>, Result<Reply, Failure>),
     ) -> Result<Reply, Failure> {
-        let mut slot = self.handle.lock().map_err(|_| UNAVAILABLE)?;
-        let i = slot.as_mut().ok_or(NOT_FOUND)?;
-        if self.generation != i.generation {
-            return Err(Failure(409, "instance_reset"));
-        }
-        let sequence = i.sequence.checked_add(1).ok_or(EXHAUSTED)?;
-        let result = execute(&mut i.data);
-        let (status, outcome) = match &result {
-            Ok(reply) => (
-                reply.status,
-                if rule.is_some() {
-                    "respond"
-                } else {
-                    "fallback"
-                },
-            ),
-            Err(Failure(status, code)) => (*status, *code),
-        };
-        i.sequence = sequence;
-        if i.history.len() == MAX_HISTORY {
-            i.history.pop_front();
-        }
-        i.history.push_back(Interaction {
-            correlation_id: format!("{}-{sequence}", i.id),
-            instance_id: i.id,
-            generation: i.generation,
-            sequence,
-            timestamp_ms,
-            method: method.chars().take(32).collect(),
-            route: route.map(str::to_owned),
-            rule: rule.map(str::to_owned),
-            status,
-            outcome,
-        });
-        result
+        self.access(|i| {
+            if i.sequence == u64::MAX {
+                return Err(EXHAUSTED);
+            }
+            let (rule, result) = execute(&mut i.data);
+            let (status, outcome) = match &result {
+                Ok(reply) => (
+                    reply.status,
+                    if rule.is_some() {
+                        "respond"
+                    } else {
+                        "fallback"
+                    },
+                ),
+                Err(Failure(status, code)) => (*status, *code),
+            };
+            i.record(Entry {
+                timestamp_ms,
+                time_ms: i.data.flow.as_ref().map(|f| f.now),
+                method,
+                route,
+                rule,
+                status,
+                outcome,
+            });
+            if i.workers.timer.is_some() {
+                i.workers.wake.notify_one();
+            }
+            result
+        })
     }
 }
 
@@ -243,7 +512,7 @@ mod tests {
         let old = registry.ticket(id).unwrap();
         registry.reset(id, &seed).unwrap();
         assert_eq!(
-            old.commit(0, "POST", None, None, |_| panic!("stale write"))
+            old.commit(0, "POST", None, |_| panic!("stale write"))
                 .unwrap_err(),
             Failure(409, "instance_reset")
         );
@@ -252,7 +521,7 @@ mod tests {
         registry.delete(id).unwrap();
         assert_ne!(registry.create(&seed, "test").unwrap().id, id);
         assert_eq!(
-            old.commit(1, "POST", None, None, |_| panic!("deleted write"))
+            old.commit(1, "POST", None, |_| panic!("deleted write"))
                 .unwrap_err(),
             NOT_FOUND
         );
@@ -273,8 +542,8 @@ mod tests {
             let _ = registry
                 .ticket(1)
                 .unwrap()
-                .commit(n as u64, "GET", None, None, |_| {
-                    Err(Failure(404, "route_not_found"))
+                .commit(n as u64, "GET", None, |_| {
+                    (None, Err(Failure(404, "route_not_found")))
                 });
         }
         let history = registry.history(1).unwrap();
@@ -283,5 +552,92 @@ mod tests {
         assert_eq!(history[0].timestamp_ms, 1);
         assert_eq!(history.back().unwrap().sequence, MAX_HISTORY as u64 + 1);
         assert!(registry.history(2).unwrap().is_empty());
+    }
+
+    #[test]
+    fn failing_event_does_not_block_the_next_or_cross_reset() {
+        let seed = crate::load(include_str!("../examples/reporting-workflow.yaml"))
+            .unwrap()
+            .initial
+            .unwrap();
+        let registry = Registry::default();
+        registry.create(&seed, "test").unwrap();
+        let handle = Arc::downgrade(&registry.handle(1).unwrap());
+        let schedule = |i: &mut Instance| {
+            i.data
+                .store(
+                    "reports",
+                    "x".into(),
+                    br#"{"validation":"PENDING"}"#.to_vec(),
+                )
+                .unwrap();
+            let flow = i.data.flow.as_mut().unwrap();
+            for (event, key) in [
+                ("accept", "x"),
+                ("technical", "absent"),
+                ("technical", "x"),
+                ("accept", "x"),
+            ] {
+                flow.schedule(event, key.into(), 10).unwrap();
+            }
+        };
+        current(&handle, 0, schedule).unwrap();
+        registry.reset(1, &seed).unwrap();
+        assert_eq!(current(&handle, 0, |i| i.advance(10)), None);
+        current(&handle, 1, |i| {
+            i.advance(10);
+            assert!(i.history.is_empty());
+            schedule(i);
+            i.advance(20);
+            let outcomes: Vec<_> = i.history.iter().map(|h| h.outcome).collect();
+            assert_eq!(
+                outcomes,
+                ["condition_failed", "record_not_found", "applied", "applied"]
+            );
+            assert_eq!(
+                i.data.read("reports", "x").unwrap()["validation"],
+                "ACCEPTED"
+            );
+            schedule(i);
+        })
+        .unwrap();
+        let ticket = registry.ticket(1).unwrap();
+        registry.delete(1).unwrap();
+        assert_eq!(current(&handle, 1, |i| i.advance(30)), None);
+        assert!(matches!(
+            ticket.control(Control::Advance { advance_ms: 10 }),
+            Err(NOT_FOUND)
+        ));
+    }
+
+    #[tokio::test]
+    async fn webhook_pressure_and_stale_completion_are_isolated() {
+        // No yield until reset. The first 64 notifications fill the bounded channel.
+        let config = include_str!("../examples/reporting-workflow.yaml").replace(
+            "set: { technical: ACCEPTED }",
+            "set: { technical: ACCEPTED }\n      webhook: http://127.0.0.1:8123/test",
+        );
+        let seed = crate::load(&config).unwrap().initial.unwrap();
+        let registry = Registry::default();
+        registry.create(&seed, "test").unwrap();
+        let handle = Arc::downgrade(&registry.handle(1).unwrap());
+        current(&handle, 0, |i| {
+            i.data.store("reports", "x".into(), b"{}".to_vec()).unwrap();
+            let flow = i.data.flow.as_mut().unwrap();
+            for _ in 0..65 {
+                flow.schedule("technical", "x".into(), 1).unwrap();
+            }
+            i.advance(1);
+            assert_eq!(i.history.back().unwrap().outcome, "webhook_queue_full");
+            assert_eq!(
+                i.data.read("reports", "x").unwrap()["technical"],
+                "ACCEPTED"
+            );
+        })
+        .unwrap();
+        registry.reset(1, &seed).unwrap();
+        assert_eq!(current(&handle, 0, |_| panic!("stale result")), None::<()>);
+        tokio::task::yield_now().await;
+        assert_eq!(registry.history(1).unwrap().len(), 66);
     }
 }

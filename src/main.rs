@@ -11,7 +11,7 @@ use std::{
 #[derive(Parser)]
 #[command(name = "bis", version, about)]
 struct Args {
-    /// Path to a schema 1 or 2 YAML scenario
+    /// Path to a schema 1, 2 or 3 YAML scenario
     #[arg(long)]
     config: PathBuf,
     /// IPv4 listen address. Use 0.0.0.0 inside a container for port forwarding.
