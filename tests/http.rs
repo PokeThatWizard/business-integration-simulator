@@ -12,6 +12,9 @@ use std::{
 const EXAMPLE: &str = "examples/reporting.yaml";
 const TIMEOUT: Duration = Duration::from_secs(10);
 
+#[path = "support/managed.rs"]
+mod managed;
+
 #[path = "support/docker.rs"]
 mod docker;
 

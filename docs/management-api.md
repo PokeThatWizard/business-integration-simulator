@@ -1,0 +1,59 @@
+# Management API v1
+
+Start `bis` with [schema 2](configuration.md#schema-2) to enable this API. One validated file defines all instances for that process. Startup creates no instances. The API has no authentication or persistence. Use only in trusted local or isolated CI environments. Anyone with network access can manage instances.
+
+## Operations
+
+| Request | Successful result |
+| --- | --- |
+| `POST /admin/v1/instances` | 201 with a new summary. Send no body, `{}` or `{"scenario":"reporting-stateful"}` using the loaded scenario name. |
+| `GET /admin/v1/instances` | 200 with an array of summaries ordered by numeric ID. Concurrent changes may appear between individual summaries. |
+| `GET /admin/v1/instances/{id}` | 200 with the current summary. |
+| `POST /admin/v1/instances/{id}/reset` | 200 with the restored summary and incremented generation. |
+| `GET /admin/v1/instances/{id}/interactions` | 200 with the most recent 256 simulation attempts in ascending sequence order. |
+| `DELETE /admin/v1/instances/{id}` | 204 with no body. Releases records and history. |
+
+Only creation accepts a nonempty body. IDs are positive decimal integers with no leading zeros. IDs increase within the process and are never reused until restart. A fresh [reporting instance](../examples/reporting-stateful.yaml) has one seed record.
+
+```json
+{"scenario":"reporting-stateful","id":1,"base_path":"/instances/1","generation":0,"records":1,"interactions":0}
+```
+
+Append `base_path` to the server origin to get the integration base URL. For example, submit at `POST /instances/1/reports`, then use the returned reference in `GET /instances/1/reports/1`. Record contents are available through scenario routes. The management summary reports counts.
+
+## Isolation and evidence
+
+State changes and history append are serialized per instance. A failed action commits no writes or generated IDs. A reset restores seed data and generated IDs while preserving the instance ID and history. Requests admitted before a reset but still reading input cannot modify the new generation. A response committed just before reset may finish arriving afterwards.
+
+The summary's `interactions` counts all recorded attempts since creation, including entries later evicted. History includes matches, configured fallbacks, malformed input and failed actions. A record for a successful submission looks like this.
+
+```json
+{
+  "correlation_id": "1-1",
+  "instance_id": 1,
+  "generation": 0,
+  "sequence": 1,
+  "timestamp_ms": 1800000000000,
+  "method": "POST",
+  "route": "/reports",
+  "rule": "submit",
+  "status": 201,
+  "outcome": "respond"
+}
+```
+
+Use `sequence` for ordering. The Unix timestamp in milliseconds is diagnostic. The correlation ID combines the instance and sequence numbers. The method is capped at 32 characters. Route and rule are null when unavailable. The route is the configured pattern, excluding captured values. Outcome is `respond`, `fallback` or the error code. Raw payloads, query strings and headers are omitted. Startup configuration warnings go to stderr. Management calls, requests for missing instances, obsolete generation attempts and transport failures before dispatch do not enter history.
+
+## Errors
+
+Errors use JSON such as `{"error":"instance_not_found"}`. Unsupported methods return 405 and an Allow header. The [HTTP and action errors](configuration.md) also apply to simulation requests.
+
+| Status | Error | Meaning |
+| --- | --- | --- |
+| 400 | `invalid_scenario`, `invalid_json`, `unexpected_body` | The creation body is unsupported, the JSON is malformed or an operation received a forbidden body. |
+| 404 | `instance_not_found` | The ID is invalid, missing or deleted. |
+| 404 | `route_not_found` | Unknown path or missing instance prefix. |
+| 409 | `instance_limit` | The process has 32 live instances. Delete one before creating another. |
+| 409 | `instance_reset` | A reset invalidated a pending simulation request. |
+| 413 | `body_too_large` | Body exceeds 1 MiB. |
+| 507 | `sequence_exhausted` | An instance, interaction or generation counter cannot advance. |

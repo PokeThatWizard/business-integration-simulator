@@ -11,7 +11,7 @@ use std::{
 #[derive(Parser)]
 #[command(name = "bis", version, about)]
 struct Args {
-    /// Path to a schema 1 YAML scenario
+    /// Path to a schema 1 or 2 YAML scenario
     #[arg(long)]
     config: PathBuf,
     /// IPv4 listen address. Use 0.0.0.0 inside a container for port forwarding.
@@ -44,7 +44,7 @@ async fn run(args: Args) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-#[tokio::main(flavor = "current_thread")]
+#[tokio::main(worker_threads = 2)]
 async fn main() -> ExitCode {
     match run(Args::parse()).await {
         Ok(()) => ExitCode::SUCCESS,

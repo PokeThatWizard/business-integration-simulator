@@ -1,3 +1,4 @@
+use crate::actions::{Action, Initial, Program, Records};
 use crate::engine::{Conditions, Fields, Reply, Route, Rule, Scenario};
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
@@ -40,6 +41,8 @@ struct File {
     schema_version: u32,
     name: String,
     routes: Vec<RouteDef>,
+    #[serde(default, deserialize_with = "present")]
+    initial_data: Option<Initial>,
 }
 
 #[derive(Deserialize)]
@@ -76,19 +79,13 @@ struct When {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Action {
-    respond: ResponseDef,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ResponseDef {
-    status: u16,
+pub(crate) struct ResponseDef {
+    pub status: u16,
     #[serde(default, deserialize_with = "present")]
-    json: Option<Value>,
+    pub json: Option<Value>,
 }
 
-fn check_name(name: &str) -> Result<(), String> {
+pub(crate) fn check_name(name: &str) -> Result<(), String> {
     if !(1..=64).contains(&name.len())
         || !name
             .bytes()
@@ -151,7 +148,7 @@ impl When {
 }
 
 impl ResponseDef {
-    fn prepare(self) -> Result<Reply, String> {
+    pub(crate) fn validate(&self) -> Result<(), String> {
         if !(200..=599).contains(&self.status) {
             return Err(format!(
                 "status must be 200 through 599, got {}",
@@ -161,6 +158,11 @@ impl ResponseDef {
         if self.json.is_some() && matches!(self.status, 204 | 205 | 304) {
             return Err(format!("status {} forbids a body", self.status));
         }
+        Ok(())
+    }
+
+    pub(crate) fn prepare(self) -> Result<Reply, String> {
+        self.validate()?;
         let json = self
             .json
             .map(|v| serde_json::to_vec(&v))
@@ -174,16 +176,9 @@ impl ResponseDef {
 }
 
 impl RuleDef {
-    fn validate(self) -> Result<Rule, String> {
+    fn validate(self, initial: Option<&Records>, capture: bool) -> Result<Rule, String> {
         check_name(&self.name)?;
-        let [action]: [Action; 1] = self
-            .actions
-            .try_into()
-            .map_err(|_| "actions requires exactly one respond action")?;
-        let reply = action
-            .respond
-            .prepare()
-            .map_err(|e| format!("actions[0].respond.{e}"))?;
+        let program = Program::compile(self.actions, initial, capture)?;
         let conditions = self
             .when
             .map(When::validate)
@@ -193,21 +188,35 @@ impl RuleDef {
             name: self.name,
             priority: self.priority,
             conditions,
-            reply,
+            program,
         })
     }
 }
 
 impl RouteDef {
-    fn validate(self, warnings: &mut Vec<String>) -> Result<Route, String> {
+    fn validate(
+        self,
+        warnings: &mut Vec<String>,
+        initial: Option<&Records>,
+    ) -> Result<Route, String> {
         if !matches!(
             self.method.as_str(),
             "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
         ) {
             return Err(format!("unsupported method {:?}", self.method));
         }
-        if !valid_path(&self.path) {
-            return Err(format!("invalid literal path {:?}", self.path));
+        let prefix = self
+            .path
+            .strip_suffix("/{id}")
+            .filter(|_| initial.is_some());
+        let capture = prefix.is_some();
+        let valid = match prefix {
+            Some("") => true,
+            Some(base) => base != "/" && valid_path(base),
+            None => valid_path(&self.path),
+        };
+        if !valid || (initial.is_some() && self.path.len() > 512) {
+            return Err(format!("invalid route path {:?}", self.path));
         }
         if !(1..=MAX_ITEMS).contains(&self.rules.len()) {
             return Err(format!("rules requires 1–{MAX_ITEMS} entries"));
@@ -218,7 +227,9 @@ impl RouteDef {
             if !names.insert(def.name.clone()) {
                 return Err(format!("rules[{i}] duplicate rule name {:?}", def.name));
             }
-            let rule = def.validate().map_err(|e| format!("rules[{i}].{e}"))?;
+            let rule = def
+                .validate(initial, capture)
+                .map_err(|e| format!("rules[{i}].{e}"))?;
             rules.push(rule);
         }
         let fallback = self
@@ -286,7 +297,9 @@ fn check_shape(value: &Value, path: &str) -> Result<(), String> {
                     check_shape(item, &format!("{path}.{field}[{i}]"))?;
                 }
             }
-            "respond" | "when" | "fallback" => check_shape(child, &format!("{path}.{field}"))?,
+            "respond" | "when" | "fallback" | "store" | "generate_id" | "retrieve" => {
+                check_shape(child, &format!("{path}.{field}"))?
+            }
             _ => {}
         }
     }
@@ -298,9 +311,17 @@ pub fn load(text: &str) -> Result<Scenario, String> {
     let value = parse(text)?;
     check_shape(&value, "scenario")?;
     let file: File = serde_path_to_error::deserialize(value).map_err(|e| e.to_string())?;
-    if file.schema_version != 1 {
-        return Err("schema_version must be 1".into());
-    }
+    let initial = match (file.schema_version, file.initial_data) {
+        (1, None) => None,
+        (1, Some(_)) => return Err("initial_data requires schema_version 2".into()),
+        (2, Some(data)) => Some(Records::new(data)?),
+        (2, None) => {
+            return Err(
+                "schema_version 2 requires initial_data (use {} for no collections)".into(),
+            );
+        }
+        _ => return Err("schema_version must be 1 or 2".into()),
+    };
     check_name(&file.name)?;
     if !(1..=MAX_ITEMS).contains(&file.routes.len()) {
         return Err(format!("routes requires 1–{MAX_ITEMS} entries"));
@@ -315,12 +336,19 @@ pub fn load(text: &str) -> Result<Scenario, String> {
                 def.method, def.path
             ));
         }
-        routes.push(
-            def.validate(&mut warnings)
-                .map_err(|e| format!("routes[{i}].{e}"))?,
-        );
+        let route = def
+            .validate(&mut warnings, initial.as_ref())
+            .map_err(|e| format!("routes[{i}].{e}"))?;
+        if routes.iter().any(|other: &Route| {
+            other.method == route.method
+                && (other.matches_path(&route.path) || route.matches_path(&other.path))
+        }) {
+            return Err(format!("routes[{i}] ambiguous path {}", route.path));
+        }
+        routes.push(route);
     }
     Ok(Scenario {
+        initial,
         name: file.name,
         routes,
         warnings,

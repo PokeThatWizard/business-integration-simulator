@@ -1,7 +1,10 @@
 use serde_json::Value;
 use std::collections::BTreeMap;
 
+use crate::actions::{Program, Records};
+
 pub struct Scenario {
+    pub(crate) initial: Option<Records>,
     pub(crate) routes: Vec<Route>,
     pub(crate) name: String,
     pub(crate) warnings: Vec<String>,
@@ -15,7 +18,7 @@ impl Scenario {
     pub(crate) fn route(&self, path: &str, method: &str) -> Result<&Route, Miss> {
         let mut allowed = Vec::new();
         for route in &self.routes {
-            if route.path == path {
+            if route.matches_path(path) {
                 if route.method == method {
                     return Ok(route);
                 }
@@ -47,9 +50,10 @@ pub(crate) struct Rule {
     pub name: String,
     pub priority: i32,
     pub conditions: Conditions,
-    pub reply: Reply,
+    pub program: Program,
 }
 
+#[derive(Clone, Debug)]
 pub(crate) struct Reply {
     pub status: u16,
     pub json: Option<Vec<u8>>,
@@ -98,8 +102,24 @@ pub(crate) enum Decision<'a> {
 }
 
 impl Route {
+    pub fn capture<'a>(&self, path: &'a str) -> Option<&'a str> {
+        let prefix = self.path.strip_suffix("{id}")?;
+        path.strip_prefix(prefix)
+            .filter(|id| crate::actions::valid_key(id))
+    }
+
+    pub fn matches_path(&self, path: &str) -> bool {
+        if self.path.ends_with("/{id}") {
+            self.capture(path).is_some()
+        } else {
+            self.path == path
+        }
+    }
+
     pub fn needs_json(&self) -> bool {
-        self.rules.iter().any(|r| r.conditions.json.is_some())
+        self.rules
+            .iter()
+            .any(|r| r.conditions.json.is_some() || r.program.needs_body())
     }
 
     pub fn decide(&self, request: &Conditions) -> Decision<'_> {

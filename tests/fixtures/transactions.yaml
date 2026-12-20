@@ -1,0 +1,42 @@
+schema_version: 2
+name: transactions
+initial_data:
+  entries:
+    seed: { value: "baseline" }
+    "1": reserved
+routes:
+  - method: PUT
+    path: /entries/{id}
+    rules:
+      - name: write-then-fail
+        priority: 1
+        when:
+          query: { fail: "true" }
+        actions:
+          - generate_id: { as: id }
+          - store: { collection: entries, key: "${request.path.id}", value: "${request.body}" }
+          - retrieve: { collection: entries, key: missing, as: absent }
+          - respond: { status: 200 }
+      - name: replace
+        actions:
+          - generate_id: { as: id }
+          - store: { collection: entries, key: "${request.path.id}", value: "${request.body}" }
+          - retrieve: { collection: entries, key: "${request.path.id}", as: saved }
+          - respond:
+              status: 200
+              json: { sequence: "${vars.id}", saved: "${vars.saved}", key: "${request.path.id}" }
+  - method: GET
+    path: /entries/{id}
+    rules:
+      - name: read
+        actions:
+          - retrieve: { collection: entries, key: "${request.path.id}", as: entry }
+          - respond: { status: 200, json: "${vars.entry}" }
+  - method: POST
+    path: /limited
+    rules:
+      - name: selected
+        when: { headers: { x-mode: match } }
+        actions:
+          - respond: { status: 204 }
+    fallback: { status: 403 }
