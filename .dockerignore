@@ -1,4 +1,4 @@
-# Send only the inputs needed to build and run the bundled example.
+# Send only the inputs needed to build and run the bundled examples.
 **
 !Cargo.toml
 !Cargo.lock
@@ -9,4 +9,5 @@ src/**
 examples/**
 !examples/reporting.yaml
 !examples/reporting-stateful.yaml
+!examples/reporting-workflow.yaml
 !LICENSE

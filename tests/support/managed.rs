@@ -9,7 +9,7 @@ use std::{
 const CONFIG: &str = "examples/reporting-stateful.yaml";
 const ADMIN: &str = "/admin/v1/instances";
 
-fn call(addr: SocketAddr, target: &str, body: &str, status: u16) -> Value {
+pub(super) fn call(addr: SocketAddr, target: &str, body: &str, status: u16) -> Value {
     let reply = send(addr, target, "", body);
     assert_eq!(reply.status, status, "{target}: {}", reply.body);
     if status == 204 {

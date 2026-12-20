@@ -1,0 +1,79 @@
+schema_version: 3
+name: reporting-workflow
+initial_data: { reports: {} }
+workflow:
+  clock: virtual
+  events:
+    technical:
+      collection: reports
+      set: { technical: ACCEPTED }
+    accept:
+      collection: reports
+      when: { technical: ACCEPTED, validation: PENDING }
+      set: { validation: ACCEPTED }
+      manual: true
+    reject:
+      collection: reports
+      set: { validation: REJECTED }
+routes:
+  - method: POST
+    path: /reports
+    rules:
+      - name: reject-later
+        priority: 20
+        when: { query: { outcome: reject } }
+        actions:
+          - generate_id: { as: id }
+          - store:
+              collection: reports
+              key: "${vars.id}"
+              value: { trade: "${request.body}", technical: PENDING, validation: PENDING }
+          - schedule: { event: technical, key: "${vars.id}", after_ms: 5000 }
+          - schedule: { event: reject, key: "${vars.id}", after_ms: 15000 }
+          - respond: { status: 201, json: { reference: "${vars.id}" } }
+      - name: hold
+        priority: 10
+        when: { query: { outcome: hold } }
+        actions:
+          - generate_id: { as: id }
+          - store:
+              collection: reports
+              key: "${vars.id}"
+              value: { trade: "${request.body}", technical: PENDING, validation: PENDING }
+          - schedule: { event: technical, key: "${vars.id}", after_ms: 5000 }
+          - respond: { status: 201, json: { reference: "${vars.id}" } }
+      - name: submit
+        actions:
+          - generate_id: { as: id }
+          - store:
+              collection: reports
+              key: "${vars.id}"
+              value: { trade: "${request.body}", technical: PENDING, validation: PENDING }
+          - schedule: { event: technical, key: "${vars.id}", after_ms: 5000 }
+          - schedule: { event: accept, key: "${vars.id}", after_ms: 15000 }
+          - respond: { status: 201, json: { reference: "${vars.id}" } }
+  - method: GET
+    path: /reports/{id}
+    rules:
+      - name: first-poll-outage
+        priority: 20
+        when: { request_number: 1, query: { simulate: outage } }
+        actions: [{ respond: { status: 503, json: { error: temporarily_unavailable } } }]
+      - name: rejected
+        priority: 10
+        when:
+          record: { collection: reports, key: "${request.path.id}", field: validation, equals: REJECTED }
+        actions:
+          - retrieve: { collection: reports, key: "${request.path.id}", as: report }
+          - respond: { status: 200, json: { report: "${vars.report}", correction_required: true } }
+      - name: poll
+        actions:
+          - retrieve: { collection: reports, key: "${request.path.id}", as: report }
+          - respond: { status: 200, json: { report: "${vars.report}" } }
+  - method: GET
+    path: /reports
+    rules:
+      - name: batch
+        actions:
+          - list: { collection: reports, as: all }
+          - respond: { status: 200, json: "${vars.all}" }

@@ -19,6 +19,7 @@ type Collection = BTreeMap<String, Arc<[u8]>>;
 
 #[derive(Clone, Default)]
 pub(crate) struct Records {
+    pub flow: Option<crate::workflow::Flow>,
     collections: BTreeMap<String, Collection>,
     pub count: usize,
     bytes: usize,
@@ -62,7 +63,20 @@ impl Records {
         Ok(records)
     }
 
-    fn store(&mut self, collection: &str, key: String, data: Vec<u8>) -> Result<(), Failure> {
+    pub fn has_collection(&self, name: &str) -> bool {
+        self.collections.contains_key(name)
+    }
+
+    pub fn read(&self, collection: &str, key: &str) -> Result<Value, Failure> {
+        let bytes = self
+            .collections
+            .get(collection)
+            .and_then(|c| c.get(key))
+            .ok_or(Failure(404, "record_not_found"))?;
+        serde_json::from_slice(bytes).map_err(|_| TOO_LARGE)
+    }
+
+    pub fn store(&mut self, collection: &str, key: String, data: Vec<u8>) -> Result<(), Failure> {
         if data.len() > MAX_BYTES {
             return Err(TOO_LARGE);
         }
@@ -107,6 +121,16 @@ pub(crate) enum Action {
         key: String,
         #[serde(rename = "as")]
         name: String,
+    },
+    List {
+        collection: String,
+        #[serde(rename = "as")]
+        name: String,
+    },
+    Schedule {
+        event: String,
+        key: String,
+        after_ms: u64,
     },
     Respond(ResponseDef),
 }
@@ -189,6 +213,35 @@ impl Scope<'_> {
             } => {
                 self.record(collection, key)?;
                 self.define(name)
+            }
+            Action::List { collection, name } => {
+                if self.initial.flow.is_none() {
+                    return Err("list requires schema 3".into());
+                }
+                if !self.initial.has_collection(collection) {
+                    return Err("unknown collection".into());
+                }
+                self.define(name)
+            }
+            Action::Schedule {
+                event,
+                key,
+                after_ms,
+            } => {
+                let flow = self
+                    .initial
+                    .flow
+                    .as_ref()
+                    .ok_or("schedule requires schema 3")?;
+                let def = flow
+                    .definition
+                    .events
+                    .get(event)
+                    .ok_or_else(|| format!("unknown event {event:?}"))?;
+                if *after_ms == 0 {
+                    return Err("after_ms must be positive".into());
+                }
+                self.record(&def.collection, key)
             }
             Action::Respond(_) => Err("respond must occur exactly once, last".into()),
         }
@@ -276,7 +329,12 @@ impl Program {
         // Copy only the bounded index when writing. Existing payloads are immutable and shared.
         let mut staged = steps
             .iter()
-            .any(|a| matches!(a, Action::Store { .. } | Action::GenerateId { .. }))
+            .any(|a| {
+                matches!(
+                    a,
+                    Action::Store { .. } | Action::GenerateId { .. } | Action::Schedule { .. }
+                )
+            })
             .then(|| records.clone());
         for step in steps {
             let state = staged.as_mut().unwrap_or(records);
@@ -307,6 +365,30 @@ impl Program {
                     bindings
                         .vars
                         .insert(name, serde_json::from_slice(bytes).map_err(|_| TOO_LARGE)?);
+                }
+                Action::List { collection, name } => {
+                    let items = state.collections.get(collection).ok_or(INVALID)?;
+                    let mut values = serde_json::Map::new();
+                    for (key, bytes) in items {
+                        retrieval_budget =
+                            retrieval_budget.checked_sub(bytes.len()).ok_or(TOO_LARGE)?;
+                        values.insert(
+                            key.clone(),
+                            serde_json::from_slice(bytes).map_err(|_| TOO_LARGE)?,
+                        );
+                    }
+                    bindings.vars.insert(name, Value::Object(values));
+                }
+                Action::Schedule {
+                    event,
+                    key,
+                    after_ms,
+                } => {
+                    state
+                        .flow
+                        .as_mut()
+                        .ok_or(Failure(500, "invalid_program"))?
+                        .schedule(event, bindings.key(key)?, *after_ms)?;
                 }
                 Action::Respond(_) => return Err(Failure(500, "invalid_program")),
             }

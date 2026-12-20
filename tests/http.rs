@@ -15,6 +15,9 @@ const TIMEOUT: Duration = Duration::from_secs(10);
 #[path = "support/managed.rs"]
 mod managed;
 
+#[path = "support/workflow.rs"]
+mod workflow;
+
 #[path = "support/docker.rs"]
 mod docker;
 

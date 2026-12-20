@@ -10,7 +10,7 @@ The observable contract covers the winning rule or fallback, response status and
 
 [Configuration loading](../src/config.rs) uses serde-saphyr with explicit budgets and duplicate rejection. Resolving YAML scalars before typed deserialization prevents accidental coercion. An explicit shape check prevents positional sequences from becoming structs. Serde rejects unknown fields, and serde_path_to_error preserves the field path. The validator checks cross-field constraints and prepares static JSON response bytes before serving.
 
-Every rule has exactly one final response. Schema 1 compiles to a static reply. Schema 2 validates the order of [actions](../src/actions.rs), declared collections and variable bindings before serving. Rules remain independent of I/O.
+Every rule has exactly one final response. Schema 1 compiles to a static reply. Schemas 2 and 3 validate the order of [actions](../src/actions.rs), declared collections and variable bindings before serving. Rules remain independent of I/O.
 
 ## Deterministic precedence
 
@@ -20,7 +20,7 @@ Use a stable descending sort by priority, including negative values and both sig
 
 Axum supplies HTTP/1 serving with a two-worker Tokio runtime. A single fallback handler keeps method decisions in the engine. The adapter limits body reads before selection and handles transport errors. The service is intended for local synthetic data. Shared deployments require further limits and access controls.
 
-The example's trade and receipt fields are opaque JSON. The HTTP adapter routes schema 1 directly. Only schema 2 enables management requests and strips an instance prefix from simulation requests. Existing static configurations can continue to define their own admin-like paths.
+The example's trade and receipt fields are opaque JSON. The HTTP adapter routes schema 1 directly. Schemas 2 and 3 enable management requests and strip an instance prefix from simulation requests. Existing static configurations can continue to define their own admin-like paths.
 
 ## Instance and transaction boundaries
 
@@ -28,7 +28,15 @@ The [registry](../src/instances.rs) maps monotonically increasing IDs to indepen
 
 A write stages a copy of the bounded record index. Unmodified JSON payloads share immutable bytes. Reads in the same execution see earlier staged writes. The final JSON must render successfully before the new index and ID sequence replace the old state. This trades bounded index copying for simple rollback. History stores the matched rule or failure and sequence even when actions fail. The adapter supplies a timestamp for diagnostics. Ordering uses the instance sequence alone.
 
-The [v0.2 invariants](v0.2-design.md) cover reset and deletion during input. There is no scheduler or outbound delivery in this release.
+The [v0.2 invariants](v0.2-design.md) cover reset and deletion during input. These guarantees also apply to workflow controls.
+
+## Workflow execution
+
+[Schema 3](configuration.md#schema-3) moves final rule selection under the instance lock because two concurrent requests must observe distinct counts and consistent stored data. Route lookup and input normalization stay outside. The count measures attempts. A staged copy of the bounded [workflow state](../src/workflow.rs) includes the pending queue and insertion counter. A rule commits its records, IDs and schedules together. Event definitions are immutable and shared.
+
+Use a sorted map keyed by deadline and insertion number. A single queue per instance makes reset and tie ordering explicit. Scheduled patches run synchronously in deadline order. Each patch commits independently. The [clock adapter](../src/instances.rs) supplies elapsed milliseconds from a virtual advance or monotonic timer. Real mode has one wakeable timer per instance. Virtual mode has no background timer.
+
+The [webhook adapter](../src/webhook.rs) reuses Hyper HTTP/1 and Tokio. The fixed local address avoids DNS and redirects. A bounded FIFO separates delivery from event execution. Workers hold weak handles between operations. Reset or deletion aborts the workers. Every wake and delivery result rechecks the generation under the instance lock. A request that reached a receiver cannot be recalled. The [v0.3 acceptance plan](v0.3-design.md) covers those boundaries, including delayed controls and injected delivery failures.
 
 ## Docker delivery
 

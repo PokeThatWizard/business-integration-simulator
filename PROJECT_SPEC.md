@@ -1,11 +1,11 @@
 # Business Integration Simulator — Project Specification
 
 **Planning baseline:** 2026-12-19  
-**Status:** [v0.2.0](docs/releases/v0.2.0.md) supports isolated instances, a management API and static compatibility in both standalone and Docker deployments. Later milestones remain planned.
+**Status:** [v0.3.0](docs/releases/v0.3.0.md) supports scheduled workflows, virtual and real clocks, local webhooks and earlier schemas in standalone and Docker deployments. Later milestones remain planned.
 
 **Project identity:** Independent Rust open-source simulator. ETRM is the initial reference domain, not a dependency of the engine.
 
-The [v0.2 design and acceptance plan](docs/v0.2-design.md) records the agreed scope and the verification cases. The [configuration reference](docs/configuration.md) defines supported matching semantics. The [contribution workflow](docs/contributing.md) describes the repository and release process.
+The [v0.3 design and acceptance plan](docs/v0.3-design.md) records the agreed scope and the verification cases. The [configuration reference](docs/configuration.md) defines supported matching semantics. The [contribution workflow](docs/contributing.md) describes the repository and release process.
 
 ## 1. Purpose
 
@@ -125,7 +125,7 @@ flowchart TD
 
 The management and simulation interfaces share a runtime but serve different purposes. All administrative operations used by a future GUI should be available through the management API so that automation can use the same capabilities.
 
-Schema 2 implements the [management API](docs/management-api.md) and instance paths below. The controls operation is planned for v0.3. Schema 1 retains direct routes.
+Schemas 2 and 3 implement the [management API](docs/management-api.md) and instance paths below. Schema 3 adds workflow controls. Schema 1 retains direct routes.
 
 | Interface | Illustrative operation |
 |---|---|
@@ -135,7 +135,7 @@ Schema 2 implements the [management API](docs/management-api.md) and instance pa
 | Management | `POST /admin/v1/instances/{id}/reset` — restore initial state. |
 | Management | `DELETE /admin/v1/instances/{id}` — delete an instance. |
 | Management | `GET /admin/v1/instances/{id}/interactions` — inspect history. |
-| Management | `POST /admin/v1/instances/{id}/controls` — planned runtime controls. |
+| Management | `POST /admin/v1/instances/{id}/controls` — advance virtual time or trigger a configured event. |
 | Simulation | `/instances/{id}/<configured-path>` — dispatch an integration request. |
 
 Administrative routes must be distinct from configured simulation routes. Generated URLs, such as pagination links, need to retain the appropriate instance prefix. An integrator must be able to use its normal configured paths under the custom base URL.
@@ -166,19 +166,19 @@ Every instance owns its data, counters, runtime settings, scheduled events and h
 
 Reset restores the original configured data, counters and controls. Pending events and webhook actions from the previous run must be canceled or prevented from mutating reset state. Deletion releases the instance's resources and prevents further dispatch.
 
-In v0.2, reset increments the instance generation and preserves the latest 256 interactions across generations. Deletion drops the data and history. The [stateful runtime](docs/architecture.md#instance-and-transaction-boundaries) serializes commits per instance. Late requests cannot cross reset or deletion. History export and shared deployments remain open.
+In managed instances, reset increments the instance generation and preserves the latest 256 interactions across generations. Deletion drops the data and history. The [stateful runtime](docs/architecture.md#instance-and-transaction-boundaries) serializes commits per instance. Late requests cannot cross reset or deletion. History export and shared deployments remain open.
 
-Within an instance the commit lock defines execution order. Each request's writes and ID allocation commit together after successful response preparation. Requests in different instances do not share mutation locks. Future event ordering must preserve these guarantees.
+Within an instance the commit lock defines execution order. Each request's writes, ID allocation and scheduled events commit together after successful response preparation. Requests in different instances do not share mutation locks. The [workflow runtime](docs/architecture.md#workflow-execution) orders due events by deadline and insertion sequence.
 
 ### 5.4 Time and failures
 
-Provide a clock abstraction so the engine can depend on simulated or real time without reworking workflow logic. Eventually users can:
+[Schema 3](docs/configuration.md#schema-3) uses per-instance virtual or real elapsed time. The reporting example supports these operations.
 
-- Schedule events at delays or timestamps.
-- Trigger events after a specified number of requests.
-- Release events manually using the management API.
-- React to state conditions.
-- Advance virtual time to run scheduled events without waiting in real time.
+- Schedule named updates at positive millisecond delays.
+- Match a normalized request by its ordinal on a route.
+- Trigger a permitted update by record key through the management API.
+- Check stored fields before selecting a rule or applying an update.
+- Advance virtual time without waiting in real time.
 
 Virtual time controls the simulator, not the integrator's own polling interval. The test environment must configure or otherwise control that separately if necessary.
 
@@ -188,7 +188,7 @@ Failure behaviors include HTTP errors, delayed responses, absent receipts, dupli
 
 Start with in-memory storage and explicit state reset. Use a storage boundary to avoid coupling the rule engine to a specific persistence backend. Persistent storage is optional and deferred.
 
-History should include a correlation identifier, timestamp, instance and reset generation, request metadata, selected rule, response or action result, and applicable warnings. Outbound webhooks are also recorded. Payload inclusion, redaction and bounded retention are required design considerations before shared deployment; defaults and retention limits remain to be decided.
+History should include a correlation identifier, timestamp, instance and reset generation, request metadata, selected rule, response or action result, and applicable warnings. Schema 3 records event outcomes and local HTTP webhook attempts in the same bounded history. Local history keeps the latest 256 entries without raw bodies, query strings or headers. Shared deployment needs a separate retention and access policy.
 
 ### 5.6 Contract import and validation
 
@@ -198,7 +198,7 @@ Keep imported contracts distinct from custom behavior definitions so updating a 
 
 ### 5.7 Deployment and extensions
 
-v0.2 supports a standalone executable and a Linux container image for local and CI use. Both execute the same validated scenario. The Docker image includes static and stateful synthetic scenarios and accepts a read-only configuration mount. An external database is not needed initially. The simulator targets local development, disposable CI runs and eventually shared environments.
+v0.3 supports a standalone executable and a Linux container image for local and CI use. Both execute the same validated scenario. The Docker image includes static, stateful and timed synthetic scenarios and accepts a read-only configuration mount. An external database is not needed initially. The simulator targets local development, disposable CI runs and eventually shared environments.
 
 For shared deployment, management access, instance authorization, resource limits and log retention require explicit decisions. Configured mock authentication is different from protecting the management API itself.
 
@@ -206,7 +206,7 @@ Protocol adapters and custom script execution, if introduced, connect to the com
 
 ## 6. Configuration design (draft)
 
-YAML is the initial authoring format. See the [schema 1 and 2 reference](docs/configuration.md) for implemented behavior. The configuration is a versioned declarative document interpreted by the engine, with a typed structure rather than unrestricted program execution. A Rust implementation can later expose a schema for tooling and editors.
+YAML is the initial authoring format. See the [schema 1, 2 and 3 reference](docs/configuration.md) for implemented behavior. The configuration is a versioned declarative document interpreted by the engine, with a typed structure rather than unrestricted program execution. A Rust implementation can later expose a schema for tooling and editors.
 
 Proposed design conventions:
 
@@ -218,78 +218,7 @@ Proposed design conventions:
 - Runtime controls modify instance behavior through named, configured mechanisms rather than editing the source definition by default.
 - Configuration files become the source of truth for the eventual visual editor.
 
-The following YAML is **illustrative design only**. Keys, syntax and references are not yet a supported public contract.
-
-```yaml
-schema_version: 1
-name: regulatory-reporting-happy-path
-
-initial_data:
-  reports: {}
-
-routes:
-  - method: POST
-    path: /reports
-    rules:
-      - name: submit-report
-        priority: 10
-        actions:
-          - generate_id:
-              as: report_id
-          - store:
-              collection: reports
-              key: "${vars.report_id}"
-              value:
-                trade: "${request.body}"
-                technical: PENDING
-                validation: PENDING
-          - schedule:
-              event: technical-accepted
-              after: 5s
-              context: { report_id: "${vars.report_id}" }
-          - schedule:
-              event: validation-accepted
-              after: 15s
-              context: { report_id: "${vars.report_id}" }
-          - respond:
-              status: 201
-              body: { reference: "${vars.report_id}" }
-
-  - method: GET
-    path: /reports/{id}
-    rules:
-      - name: get-report
-        when:
-          record_exists: { collection: reports, key: "${request.path.id}" }
-        actions:
-          - retrieve:
-              collection: reports
-              key: "${request.path.id}"
-              as: report
-          - respond:
-              status: 200
-              body: "${vars.report}"
-    fallback:
-      status: 404
-
-events:
-  technical-accepted:
-    actions:
-      - update:
-          collection: reports
-          key: "${event.context.report_id}"
-          set: { technical: ACCEPTED }
-  validation-accepted:
-    actions:
-      - update:
-          collection: reports
-          key: "${event.context.report_id}"
-          set: { validation: ACCEPTED }
-```
-
-This example demonstrates a configuration shape across several planned releases; v0.2 implements a subset with schema 2 and a response field named `json`. It deliberately omits real API field names, authentication, contractual validation, batched receipt retrieval and failure cases.
-
-Decisions to make during configuration design: expression semantics, path matching syntax, scalar type coercion, variable scopes, action failure and transaction behavior, schema migration, template composition, and the scripting extension contract.
+The [runnable reporting workflow](examples/reporting-workflow.yaml) replaces the original illustrative draft. It shows the supported schema 3 syntax with ordered actions, keyed events, field guards, batch reads and individual polling. The [walkthrough](README.md#try-a-reporting-workflow) demonstrates independent accepted, rejected and held receipts. This synthetic scenario omits provider authentication and contractual validation.
 
 ## 7. Incremental release plan
 
@@ -305,7 +234,7 @@ Versions below are proposed milestones, not promises of release dates. Each has 
 | v0.6 | Visual configuration and workflow authoring. | Supported file-based configurations can be loaded, edited, validated and exported without losing supported behavior; reusable templates can seed new scenarios. Unsupported fields are surfaced rather than silently deleted. |
 | Later | Optional persistence, messaging adapters, extensible scripting, dedicated authentication helpers and additional protocols. | Scope each capability against concrete integration cases before adding it. |
 
-The Cargo package is `business-integration-simulator` and the executable is `bis`. The first release includes a [Docker build and run workflow](README.md#docker). The first end-to-end stateful reference scenario is targeted for v0.3. We can revise milestones as implementation reveals dependencies. A stable v1.0 release should be defined once the core configuration and management contracts mature.
+The Cargo package is `business-integration-simulator` and the executable is `bis`. The first release includes a [Docker build and run workflow](README.md#docker). The end-to-end reference workflow is available in v0.3. We can revise milestones as implementation reveals dependencies. A stable v1.0 release should be defined once the core configuration and management contracts mature.
 
 ### Release gate
 
@@ -389,7 +318,7 @@ These are implementation decisions, not blockers to the product direction. They 
 - Distribution channels and release automation.
 - Future schema evolution, expression language and dynamic path patterns.
 - Whether to extend the single startup definition to a scenario catalog.
-- Scheduler ordering and interactions with the instance commit order.
+- Whether to extend local webhook delivery beyond fixed loopback targets or add retries.
 - Interaction log retention, redaction, export and administrative access for shared deployments.
 - OpenAPI versions and import/validation coverage.
 - GUI technology and visual editor scope.
@@ -397,4 +326,4 @@ These are implementation decisions, not blockers to the product direction. They 
 
 ## 10. Next step
 
-Use the [v0.2 acceptance cases](docs/v0.2-design.md#release-evidence) as the regression baseline for v0.3. Define event ordering, reset cancellation and virtual clock behavior before implementing scheduled actions.
+Use the [v0.3 acceptance cases](docs/v0.3-design.md#acceptance-checks) as regressions for v0.4. Define the supported OpenAPI subset, import diagnostics and warning versus strict behavior before implementing contract handling.

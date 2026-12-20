@@ -14,8 +14,8 @@ use axum::{
 use percent_encoding::percent_decode_str;
 use std::{collections::BTreeSet, error::Error, sync::Arc};
 
+use crate::{instances::timestamp, workflow::Control};
 use serde::Serialize;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 struct Runtime {
     scenario: Scenario,
@@ -209,7 +209,31 @@ fn normalize(
         headers: header_fields(&parts.headers),
         query,
         json,
+        ..Conditions::default()
     })
+}
+
+fn execute<'a>(
+    selection: Result<&'a crate::engine::Route, Failure>,
+    input: &Conditions,
+    path_id: Option<&str>,
+    mut records: Option<&mut Records>,
+    selected: &mut Option<&'a str>,
+) -> Result<Reply, Failure> {
+    let route = selection?;
+    let number = records
+        .as_deref_mut()
+        .and_then(|r| r.flow.as_mut())
+        .map(|flow| flow.count(route.index))
+        .transpose()?;
+    match route.decide(input, records.as_deref(), path_id, number) {
+        Decision::Matched(rule) => {
+            *selected = Some(rule.name.as_str());
+            rule.program.execute(records, path_id, input.json.as_ref())
+        }
+        Decision::Fallback(Some(reply)) => Ok(reply.clone()),
+        Decision::Fallback(None) => Err(Failure(404, "no_matching_rule")),
+    }
 }
 
 async fn dispatch(State(runtime): State<Arc<Runtime>>, request: Request) -> Response {
@@ -223,6 +247,24 @@ async fn serve(runtime: &Runtime, request: Request) -> Result<Response, Failure>
     let scenario = &runtime.scenario;
     let (path, ticket) = if scenario.initial.is_some() {
         if let Some(admin_path) = path.strip_prefix("/admin/v1/") {
+            if let Some(id) = admin_path
+                .strip_prefix("instances/")
+                .and_then(|p| p.strip_suffix("/controls"))
+                && !id.contains('/')
+                && scenario.initial.as_ref().is_some_and(|s| s.flow.is_some())
+            {
+                if method != "POST" {
+                    return Ok(wrong_method("POST"));
+                }
+                let ticket = runtime.instances.ticket(parse_id(id)?)?;
+                let bytes = read_body(body).await?;
+                if bytes.iter().find(|b| !b.is_ascii_whitespace()) != Some(&b'{') {
+                    return Err(Failure(400, "invalid_control"));
+                }
+                let input: Control =
+                    serde_json::from_slice(&bytes).map_err(|_| Failure(400, "invalid_control"))?;
+                return json(StatusCode::OK, ticket.control(input)?);
+            }
             return admin(runtime, admin_path, method, &read_body(body).await?);
         }
         let prefix = path
@@ -255,25 +297,16 @@ async fn serve(runtime: &Runtime, request: Request) -> Result<Response, Failure>
         pattern = Some(route.path.as_str());
         path_id = route.capture(path);
         input = normalize(&parts, &body, route.needs_json())?;
-        Ok(route.decide(&input))
+        Ok(route)
     });
-    let name = match &selection {
-        Ok(Decision::Matched(rule)) => Some(rule.name.as_str()),
-        _ => None,
-    };
-    let execute = |records: Option<&mut Records>| match selection? {
-        Decision::Matched(rule) => rule.program.execute(records, path_id, input.json.as_ref()),
-        Decision::Fallback(Some(reply)) => Ok(reply.clone()),
-        Decision::Fallback(None) => Err(Failure(404, "no_matching_rule")),
-    };
+    let mut name = None;
     let result = if let Some(ticket) = ticket {
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_millis() as u64;
-        ticket.commit(now, method, pattern, name, |records| execute(Some(records)))
+        ticket.commit(timestamp(), method, pattern, |records| {
+            let result = execute(selection, &input, path_id, Some(records), &mut name);
+            (name, result)
+        })
     } else {
-        execute(None)
+        execute(selection, &input, path_id, None, &mut name)
     };
     if let (Err(Failure(405, _)), Some(allowed)) = (&result, allow) {
         return Ok(wrong_method(&allowed));

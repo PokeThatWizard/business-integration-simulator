@@ -1,6 +1,6 @@
 # Management API v1
 
-Start `bis` with [schema 2](configuration.md#schema-2) to enable this API. One validated file defines all instances for that process. Startup creates no instances. The API has no authentication or persistence. Use only in trusted local or isolated CI environments. Anyone with network access can manage instances.
+Start `bis` with [schema 2](configuration.md#schema-2) or [schema 3](configuration.md#schema-3) to enable this API. One validated file defines all instances for that process. Startup creates no instances. The API has no authentication or persistence. Use only in trusted local or isolated CI environments. Anyone with network access can manage instances.
 
 ## Operations
 
@@ -10,10 +10,10 @@ Start `bis` with [schema 2](configuration.md#schema-2) to enable this API. One v
 | `GET /admin/v1/instances` | 200 with an array of summaries ordered by numeric ID. Concurrent changes may appear between individual summaries. |
 | `GET /admin/v1/instances/{id}` | 200 with the current summary. |
 | `POST /admin/v1/instances/{id}/reset` | 200 with the restored summary and incremented generation. |
-| `GET /admin/v1/instances/{id}/interactions` | 200 with the most recent 256 simulation attempts in ascending sequence order. |
+| `GET /admin/v1/instances/{id}/interactions` | 200 with the most recent 256 interaction entries in ascending sequence order. |
 | `DELETE /admin/v1/instances/{id}` | 204 with no body. Releases records and history. |
 
-Only creation accepts a nonempty body. IDs are positive decimal integers with no leading zeros. IDs increase within the process and are never reused until restart. A fresh [reporting instance](../examples/reporting-stateful.yaml) has one seed record.
+Creation and workflow controls accept bodies. IDs are positive decimal integers with no leading zeros. IDs increase within the process and are never reused until restart. A fresh [reporting instance](../examples/reporting-stateful.yaml) has one seed record.
 
 ```json
 {"scenario":"reporting-stateful","id":1,"base_path":"/instances/1","generation":0,"records":1,"interactions":0}
@@ -25,7 +25,7 @@ Append `base_path` to the server origin to get the integration base URL. For exa
 
 State changes and history append are serialized per instance. A failed action commits no writes or generated IDs. A reset restores seed data and generated IDs while preserving the instance ID and history. Requests admitted before a reset but still reading input cannot modify the new generation. A response committed just before reset may finish arriving afterwards.
 
-The summary's `interactions` counts all recorded attempts since creation, including entries later evicted. History includes matches, configured fallbacks, malformed input and failed actions. A record for a successful submission looks like this.
+The summary's `interactions` counts all recorded entries since creation, including entries later evicted. History includes matches, configured fallbacks, malformed input and failed actions. A record for a successful submission looks like this.
 
 ```json
 {
@@ -42,7 +42,7 @@ The summary's `interactions` counts all recorded attempts since creation, includ
 }
 ```
 
-Use `sequence` for ordering. The Unix timestamp in milliseconds is diagnostic. The correlation ID combines the instance and sequence numbers. The method is capped at 32 characters. Route and rule are null when unavailable. The route is the configured pattern, excluding captured values. Outcome is `respond`, `fallback` or the error code. Raw payloads, query strings and headers are omitted. Startup configuration warnings go to stderr. Management calls, requests for missing instances, obsolete generation attempts and transport failures before dispatch do not enter history.
+Use `sequence` for ordering. The Unix timestamp in milliseconds is diagnostic. The correlation ID combines the instance and sequence numbers. The method is capped at 32 characters. Route and rule are null when unavailable. The route is the configured pattern, excluding captured values. For simulation requests, outcome is `respond`, `fallback` or the error code. Raw payloads, query strings and headers are omitted. Startup configuration warnings go to stderr. Management calls themselves, requests for missing instances, obsolete generation attempts and transport failures before dispatch do not enter history.
 
 ## Errors
 
@@ -57,3 +57,16 @@ Errors use JSON such as `{"error":"instance_not_found"}`. Unsupported methods re
 | 409 | `instance_reset` | A reset invalidated a pending simulation request. |
 | 413 | `body_too_large` | Body exceeds 1 MiB. |
 | 507 | `sequence_exhausted` | An instance, interaction or generation counter cannot advance. |
+
+## Workflow controls
+
+With [schema 3](configuration.md#schema-3), summaries include `"workflow":{"clock":"virtual","now_ms":0,"pending":0}`. Pending counts scheduled events. Send a single JSON object to `POST /admin/v1/instances/{id}/controls`. Success returns 200 with the updated summary. Inspect history for individual scheduled outcomes.
+
+| Body | Effect |
+| --- | --- |
+| `{"advance_ms":15000}` | Advance the virtual clock by 15 seconds and apply all events due through the new time. Zero is valid. |
+| `{"trigger":"accept","key":"3"}` | Immediately run a named event with `manual: true` on one record. Other pending events stay queued. Guards still apply. |
+
+Invalid controls return 400 `invalid_control`. Unknown or non-manual events return 404 `event_not_found`. Advancing a real clock returns 409 `real_clock`. Invalid keys or clock overflow return 422. Manual execution reports event failures directly. Controls acquire a generation ticket before reading input. A concurrent reset can invalidate them with 409 `instance_reset`.
+
+Schema 3 history adds `time_ms` for elapsed workflow time. Event and webhook entries use the event time, set `route` to null and identify the event in `rule`. The `method` field uses `EVENT` for updates and `WEBHOOK` for delivery results. Successful updates report 200 `applied`. Delivery uses the receiver's HTTP status with `delivered` or `webhook_rejected`, or a local 502 `webhook_failed`, 503 `webhook_queue_full` or 504 `webhook_timeout`. Completion order relative to other requests depends on network timing. A reset clears pending jobs, counters and clock while retaining bounded history. A late delivery result cannot enter the new generation.

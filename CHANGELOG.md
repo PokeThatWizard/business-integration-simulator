@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](docs/releases/v0.3.0.md) — 2026-12-20
+
+- Added [schema 3](docs/configuration.md#schema-3) with per-instance clocks, deterministic event scheduling, record guards, route counters and collection reads. Failed submissions roll back queued events, writes and IDs.
+- Added [controls](docs/management-api.md#workflow-controls) to advance virtual time or apply named updates manually. Reset clears pending work. History records event outcomes and optional local webhook results.
+- Bundled the [timed reporting workflow](examples/reporting-workflow.yaml) for Rust and Docker. Regression checks cover independent receipt outcomes, generated schedules, reset races, clock overflow and rejected webhooks.
+- Schemas 1 and 2 and the Docker default remain compatible. For workflows select schema 3 and add `workflow` alongside `initial_data`. State is volatile. HTTP webhooks are loopback-only, with one attempt per notification.
+
 ## [0.2.0](docs/releases/v0.2.0.md) — 2026-12-20
 
 - Added [isolated instances](docs/management-api.md), lifecycle operations and bounded, generation-aware request history.
