@@ -34,7 +34,9 @@ Confirm one Docker test ran and passed. It launches temporary read-only containe
 2. Set the package version and update the lockfile. Move Unreleased changes into a dated [changelog](../CHANGELOG.md) entry. Write `docs/releases/vX.Y.Z.md` for the release, covering supported behavior, commands, limitations, compatibility, migration and verification. Include the README, configuration reference, example and decisions at that revision.
 3. Review and merge. Verify a clean checkout of the exact resulting main commit with the checks above and the documented examples, including import and strict mode. Record the commit and results in the release review. Recheck if the candidate changes.
 4. For an authorized release check that the tag is unused locally and remotely. Create an annotated tag on that verified commit, e.g. `git tag -a v0.1.0 <verified-commit> -m "Business Integration Simulator v0.1.0"`. Compare `git rev-parse 'v0.1.0^{commit}'` with the reviewed SHA. Never move a published tag.
-5. Push the specific tag and publish the reviewed notes only as a separate authorized publication step. Verify the remote tag target. Automated publishing, binary uploads and crates.io distribution remain open.
+5. Push the specific tag and publish the reviewed notes only as a separate authorized publication step. Verify the remote tag target.
+
+The [roadmap](../PROJECT_SPEC.md#planned-milestones) targets precompiled binaries and a registry image for v0.5, followed by release automation in v1.0. The current workflow covers source releases. Publication to crates.io remains undecided.
 
 ## Development tools
 
