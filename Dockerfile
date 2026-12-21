@@ -7,6 +7,7 @@ COPY examples/reporting.openapi.yaml ./
 RUN ./target/release/bis --import-openapi reporting.openapi.yaml --output imported.json
 
 FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
+LABEL org.opencontainers.image.source="https://github.com/PokeThatWizard/business-integration-simulator"
 COPY --from=build /build/target/release/bis /usr/local/bin/bis
 COPY --from=build /build/reporting.openapi.yaml /etc/bis/reporting.openapi.yaml
 COPY --from=build /build/imported.json /etc/bis/imported.json

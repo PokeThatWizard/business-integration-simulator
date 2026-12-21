@@ -10,6 +10,7 @@ Start `bis` with [schema 2](configuration.md#schema-2) or [schema 3](configurati
 | `GET /admin/v1/instances` | 200 with an array of summaries ordered by numeric ID. Concurrent changes may appear between individual summaries. |
 | `GET /admin/v1/instances/{id}` | 200 with the current summary. |
 | `POST /admin/v1/instances/{id}/reset` | 200 with the restored summary and incremented generation. |
+| `GET /admin/v1/instances/{id}/snapshot` | 200 with a consistent inspection view when `--dashboard` is enabled. |
 | `GET /admin/v1/instances/{id}/interactions` | 200 with the most recent 256 interaction entries in ascending sequence order. |
 | `DELETE /admin/v1/instances/{id}` | 204 with no body. Releases records and history. |
 
@@ -20,6 +21,30 @@ Creation and workflow controls accept bodies. IDs are positive decimal integers 
 ```
 
 Append `base_path` to the server origin to get the integration base URL. For example, submit at `POST /instances/1/reports`, then use the returned reference in `GET /instances/1/reports/1`. Record contents are available through scenario routes. The management summary reports counts.
+
+## Dashboard inspection
+
+Follow the [dashboard walkthrough](../README.md#try-the-dashboard) and open `/dashboard`. The assets and snapshot return 404 on managed servers without the flag. Schema 1 rejects it before binding.
+
+`GET /admin/v1/instances/{id}/snapshot` takes no body. A new workflow instance returns a view like this.
+
+```json
+{
+  "summary": {
+    "scenario":"reporting-workflow","id":1,"base_path":"/instances/1",
+    "generation":0,"records":0,"interactions":0,
+    "workflow":{"clock":"virtual","now_ms":0,"pending":0}
+  },
+  "collections":{"reports":{}},
+  "manual_events":{"accept":"reports"},
+  "history":[]
+}
+```
+
+- Each collection maps keys to **compact JSON strings**. For example, a stored object appears as `{"reports":{"1":"{\"status\":\"PENDING\"}"}}`. The dashboard displays this exact text to preserve numeric precision. A program can parse each value separately. Storage limits remain [unchanged](configuration.md#schema-2).
+- Only events with `manual: true` appear, mapped to their target collection. Runtime guards still apply. The browser accepts whole-number advances through 9007199254740991 ms on virtual clocks. Use the API for larger values. Schema 2 omits workflow information and has no manual events.
+- Summary, records and bounded ascending history share a single observation after real-clock synchronization. Inspection cannot consume a rule attempt or advance virtual time. The dashboard lists newest entries first and labels generations. External activity requires **Refresh**. A command admitted after reset acts on the current generation.
+- The response uses `Cache-Control: no-store`. Stored values and keys are **unredacted**. Anyone reaching this process can inspect them. Restrict access to trusted synthetic workloads. History keeps the same redaction rules with or without the flag.
 
 ## Isolation and evidence
 

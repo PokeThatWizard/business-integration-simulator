@@ -17,6 +17,19 @@ const MAX_ACTIONS: usize = 16;
 pub(crate) type Initial = BTreeMap<String, BTreeMap<String, Value>>;
 type Collection = BTreeMap<String, Arc<[u8]>>;
 
+// Keep immutable handles until after the instance lock is released. JSON text
+// also preserves integers outside the browser's exact numeric range.
+pub(crate) struct RecordText(Arc<[u8]>);
+
+impl serde::Serialize for RecordText {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let text = std::str::from_utf8(&self.0).map_err(serde::ser::Error::custom)?;
+        serializer.serialize_str(text)
+    }
+}
+
+pub(crate) type Collections = BTreeMap<String, BTreeMap<String, RecordText>>;
+
 #[derive(Clone, Default)]
 pub(crate) struct Records {
     pub flow: Option<crate::workflow::Flow>,
@@ -40,6 +53,19 @@ const INVALID: Failure = Failure(422, "invalid_record_key");
 const TOO_LARGE: Failure = Failure(422, "expanded_json_limit");
 
 impl Records {
+    pub fn snapshot(&self) -> Collections {
+        self.collections
+            .iter()
+            .map(|(name, items)| {
+                let values = items
+                    .iter()
+                    .map(|(key, value)| (key.clone(), RecordText(value.clone())))
+                    .collect();
+                (name.clone(), values)
+            })
+            .collect()
+    }
+
     pub fn new(initial: Initial) -> Result<Self, String> {
         if initial.len() > 128 {
             return Err("initial_data exceeds 128 collections".into());

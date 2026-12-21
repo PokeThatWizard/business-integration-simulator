@@ -49,3 +49,9 @@ The HTTP adapter normalizes inputs once, checks an immutable contract outside th
 The [multi-stage Dockerfile](../Dockerfile) builds the same executable with the locked dependencies and digest-pinned Rust and Debian images. The final image runs as UID and GID 10001 with a read-only root filesystem in the documented commands. The [build context](../.dockerignore) includes the Rust source, manifests, license and bundled reporting YAML. The build runs the OpenAPI importer and copies the generated JSON and synthetic contract into the runtime image. Local scenarios stay on the host.
 
 Docker's entrypoint supplies `--bind 0.0.0.0` so port forwarding reaches the listener. The [example commands](../README.md#docker) publish on host loopback. Other containers on the same network may also reach the service. An optional read-only file mount replaces the default input at `/etc/bis/scenario.yaml`. Startup validation, route selection and error handling are shared with the standalone binary.
+
+## Dashboard boundary
+
+The [opt-in router](../src/http.rs) embeds three assets. A [plain browser client](../src/app.js) calls the same management API as automation. Commands run serially and never retry automatically. Explicit refresh avoids background polling and leaves selection under the tester's control.
+
+The [snapshot](management-api.md#dashboard-inspection) captures immutable handles to bounded records, cloned history, permitted event names and a summary while holding one instance lock. JSON serialization and transport run after the lock is released. This costs a bounded copy of the index and history per request and prevents combining two generations. Rendering data as text and restricting asset origins keeps submitted markup inert. See the [design and checks](v0.5-design.md).

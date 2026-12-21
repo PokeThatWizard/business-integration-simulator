@@ -25,9 +25,20 @@ jobs:
         if: runner.os == 'Linux'
       - run: cargo test --locked
       - run: cargo build --locked --release
-      - name: Build the v0.4 Linux image
+      - name: Exercise the packaged binary in a browser
+        shell: bash
+        run: |
+          npm install --prefix local/browser --ignore-scripts --no-audit --no-fund playwright-core@1.66.1
+          export NODE_PATH="$(node -p "require('path').resolve('local/browser/node_modules')")"
+          python scripts/package.py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bis-${{ runner.os }}-x86_64
+          path: target/dist/*
+          if-no-files-found: error
+      - name: Build the v0.5 Linux image
         if: runner.os == 'Linux'
-        run: docker build --tag bis:0.4.0 .
+        run: docker build --tag bis:0.5.0 .
       - name: Verify the bundled and mounted Docker scenarios
         if: runner.os == 'Linux'
         run: cargo test --locked --test http docker::image_contract -- --ignored --exact

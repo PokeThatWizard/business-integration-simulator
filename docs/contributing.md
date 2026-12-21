@@ -22,11 +22,11 @@ cargo build --locked --release
 [CI](../.github/workflows/ci.yml) uses GitHub Actions on pull requests and pushes to main with read-only repository access. Run formatting and Clippy on Linux, and the test suite including the reporting example on Linux and Windows. Build the release binary on both platforms. The normal Rust suite uses ephemeral ports and works without Docker. The Linux job also runs the following Docker release checks from the repository root.
 
 ```sh
-docker build --tag bis:0.4.0 .
+docker build --tag bis:0.5.0 .
 cargo test --locked --test http docker::image_contract -- --ignored --exact
 ```
 
-Confirm one Docker test ran and passed. It launches temporary read-only containers on dynamically assigned host loopback ports. It verifies the default static scenario, managed lifecycle, timed reporting workflow, imported scenario, strict request validation, mounted example and invalid startup, then removes the containers. The test uses a local engine and local image. Review both base image digests for updates at release time. Keep the image tag aligned with Cargo.toml, CI and the README. Registry publication is separate.
+Confirm one Docker test ran and passed. It launches temporary read-only containers on dynamically assigned host loopback ports. It verifies the default static scenario, managed lifecycle, timed reporting workflow, imported scenario, strict request validation, opt-in dashboard inspection, mounted example and invalid startup, then removes the containers. The test uses a local engine and local image. Review both base image digests for updates at release time. Keep the image tag aligned with Cargo.toml, CI and the README. Registry publication is separate.
 
 ## Release procedure
 
@@ -36,7 +36,13 @@ Confirm one Docker test ran and passed. It launches temporary read-only containe
 4. For an authorized release check that the tag is unused locally and remotely. Create an annotated tag on that verified commit, e.g. `git tag -a v0.1.0 <verified-commit> -m "Business Integration Simulator v0.1.0"`. Compare `git rev-parse 'v0.1.0^{commit}'` with the reviewed SHA. Never move a published tag.
 5. Push the specific tag and publish the reviewed notes only as a separate authorized publication step. Verify the remote tag target.
 
-The [roadmap](../PROJECT_SPEC.md#planned-milestones) targets precompiled binaries and a registry image for v0.5, followed by release automation in v1.0. The current workflow covers source releases. Publication to crates.io remains undecided.
+### Distribution checks
+
+[CI](../.github/workflows/ci.yml) packages each optimized x86-64 executable with the tracked examples, revision, README and license. [The packager](../scripts/package.py) unpacks it and runs the [browser test](../tests/dashboard.cjs) on Windows Edge and Linux Chrome. To reproduce, use Python 3.11+, Node 22+, the installed browser, a clean checkout and a release build. Run `npm install --prefix local/browser --ignore-scripts --no-audit --no-fund playwright-core@1.66.1`, set `NODE_PATH` to the absolute path of `local/browser/node_modules`, then run `python scripts/package.py`. These tools are only for verification and packaging.
+
+Use the successful **main** run at the verified SHA. Download its two artifacts, unwrap the outer Actions ZIPs, compare the enclosed REVISION with the tagged commit and generate SHA256SUMS for the Windows ZIP and Linux tarball. Attach both inner archives and SHA256SUMS to the draft release. Verify downloaded hashes and publish with the reviewed notes.
+
+For an authorized GHCR publication, dispatch [the image workflow](../.github/workflows/image.yml) on the annotated version tag with the exact main SHA as `revision`. It validates the target, tests the labeled image, pushes a versioned tag and compares the pulled image ID. Check package visibility on first publication. Verify an anonymous pull, revision label and [dashboard walkthrough](../README.md#try-the-dashboard). Record the digest with release evidence. Never overwrite published versions. Broader automation remains on the [roadmap](../PROJECT_SPEC.md#planned-milestones).
 
 ## Development tools
 

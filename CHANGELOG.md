@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.5.0](docs/releases/v0.5.0.md) — 2026-12-22
+
+- Added an opt-in [management dashboard](README.md#try-the-dashboard) for instance lifecycle, inspection, virtual time, manual events and contract warnings.
+- Added a consistent [snapshot](docs/management-api.md#dashboard-inspection) with full stored values and retained history. Use only with trusted synthetic data. Existing headless behavior and schemas need no migration.
+- Added Windows and Linux x86-64 binary packaging, browser checks and a manually published Linux amd64 GHCR image. Docker still defaults to the static example.
+
 ## [0.4.0](docs/releases/v0.4.0.md) — 2026-12-21
 
 - Added [OpenAPI import](docs/openapi.md) for a subset of 3.0 and 3.1. Create a new schema 2 scenario with example responses, an embedded source snapshot and independently editable rules.

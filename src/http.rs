@@ -20,14 +20,28 @@ use serde::Serialize;
 struct Runtime {
     scenario: Scenario,
     instances: Registry,
+    dashboard: bool,
 }
 
 pub fn app(scenario: Scenario) -> Router {
+    router(scenario, false)
+}
+
+/// Enable local inspection of all stored records. Use only with trusted clients.
+pub fn dashboard_app(scenario: Scenario) -> Result<Router, String> {
+    if scenario.initial.is_none() {
+        return Err("--dashboard requires schema 2 or 3".into());
+    }
+    Ok(router(scenario, true))
+}
+
+fn router(scenario: Scenario, dashboard: bool) -> Router {
     Router::new()
         .fallback(dispatch)
         .with_state(Arc::new(Runtime {
             scenario,
             instances: Registry::default(),
+            dashboard,
         }))
 }
 
@@ -171,6 +185,20 @@ fn admin(runtime: &Runtime, path: &str, method: &str, body: &[u8]) -> Result<Res
             }
             json(ok, registry.reset(parse_id(id)?, seed)?)
         }
+        ((Some("instances"), Some(id), Some("snapshot")), _) if runtime.dashboard => {
+            if method != "GET" {
+                return Ok(wrong_method("GET"));
+            }
+            let response = json(ok, registry.snapshot(parse_id(id)?)?)?;
+            Ok((
+                [
+                    (header::CACHE_CONTROL, "no-store"),
+                    (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+                ],
+                response,
+            )
+                .into_response())
+        }
         ((Some("instances"), Some(id), Some("interactions")), _) => {
             if method != "GET" {
                 return Ok(wrong_method("GET"));
@@ -268,6 +296,29 @@ fn execute<'a>(
     }
 }
 
+fn dashboard_asset(path: &str, method: &str, body: &[u8]) -> Result<Response, Failure> {
+    let (mime, content) = match path {
+        "/dashboard" | "/dashboard/" => {
+            ("text/html; charset=utf-8", include_str!("dashboard.html"))
+        }
+        "/dashboard/style.css" => ("text/css; charset=utf-8", include_str!("style.css")),
+        "/dashboard/app.js" => ("text/javascript; charset=utf-8", include_str!("app.js")),
+        _ => return Err(Failure(404, "route_not_found")),
+    };
+    if method != "GET" {
+        return Ok(wrong_method("GET"));
+    }
+    if !body.is_empty() {
+        return Err(Failure(400, "unexpected_body"));
+    }
+    Ok(([
+        (header::CONTENT_TYPE, mime),
+        (header::CACHE_CONTROL, "no-store"),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        (header::CONTENT_SECURITY_POLICY, "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"),
+    ], content).into_response())
+}
+
 async fn dispatch(State(runtime): State<Arc<Runtime>>, request: Request) -> Response {
     serve(&runtime, request).await.unwrap_or_else(failure)
 }
@@ -278,6 +329,9 @@ async fn serve(runtime: &Runtime, request: Request) -> Result<Response, Failure>
     let path = parts.uri.path();
     let scenario = &runtime.scenario;
     let (path, ticket) = if scenario.initial.is_some() {
+        if runtime.dashboard && (path == "/dashboard" || path.starts_with("/dashboard/")) {
+            return dashboard_asset(path, method, &read_body(body).await?);
+        }
         if let Some(admin_path) = path.strip_prefix("/admin/v1/") {
             if let Some(id) = admin_path
                 .strip_prefix("instances/")

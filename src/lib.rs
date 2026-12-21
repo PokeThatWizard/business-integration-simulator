@@ -10,5 +10,5 @@ mod workflow;
 
 pub use config::{MAX_BYTES, load, load_with_contract};
 pub use engine::Scenario;
-pub use http::app;
+pub use http::{app, dashboard_app};
 pub use openapi::import_openapi;

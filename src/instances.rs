@@ -1,5 +1,5 @@
 use crate::{
-    actions::{Failure, Records},
+    actions::{Collections, Failure, Records},
     engine::Reply,
     schema::Warning,
     webhook::{self, Notice},
@@ -56,6 +56,14 @@ pub(crate) struct Summary {
     generation: u64,
     records: usize,
     interactions: u64,
+}
+
+#[derive(Serialize)]
+pub(crate) struct Snapshot {
+    summary: Summary,
+    collections: Collections,
+    manual_events: BTreeMap<String, String>,
+    history: VecDeque<Interaction>,
 }
 
 impl Instance {
@@ -374,6 +382,25 @@ impl Registry {
 
     pub fn history(&self, id: u64) -> Result<VecDeque<Interaction>, Failure> {
         self.with(id, |i| Ok(i.history.clone()))
+    }
+
+    pub fn snapshot(&self, id: u64) -> Result<Snapshot, Failure> {
+        self.with(id, |i| {
+            let mut manual_events = BTreeMap::new();
+            if let Some(flow) = &i.data.flow {
+                for (name, event) in &flow.definition.events {
+                    if event.manual {
+                        manual_events.insert(name.clone(), event.collection.clone());
+                    }
+                }
+            }
+            Ok(Snapshot {
+                summary: i.summary(),
+                collections: i.data.snapshot(),
+                manual_events,
+                history: i.history.clone(),
+            })
+        })
     }
 
     pub fn reset(&self, id: u64, seed: &Records) -> Result<Summary, Failure> {
