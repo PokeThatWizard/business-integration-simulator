@@ -166,7 +166,7 @@ Every instance owns its data, counters, runtime settings, scheduled events and h
 
 Reset restores the original configured data, counters and controls. Pending events and webhook actions from the previous run must be canceled or prevented from mutating reset state. Deletion releases the instance's resources and prevents further dispatch.
 
-In managed instances, reset increments the instance generation and preserves the latest 256 interactions across generations. Deletion drops the data and history. The [stateful runtime](docs/architecture.md#instance-and-transaction-boundaries) serializes commits per instance. Late requests cannot cross reset or deletion. History export and shared deployments remain open.
+In managed instances, reset increments the instance generation and preserves the latest 256 interactions across generations. Deletion drops the data and history. The [stateful runtime](docs/architecture.md#instance-and-transaction-boundaries) serializes commits per instance. Late requests cannot cross reset or deletion. The [roadmap](#planned-milestones) targets history export in v0.7 and shared deployments in v0.9.
 
 Within an instance the commit lock defines execution order. Each request's writes, ID allocation and scheduled events commit together after successful response preparation. Requests in different instances do not share mutation locks. The [workflow runtime](docs/architecture.md#workflow-execution) orders due events by deadline and insertion sequence.
 
@@ -222,7 +222,9 @@ The [runnable reporting workflow](examples/reporting-workflow.yaml) replaces the
 
 ## 7. Incremental release plan
 
-Versions below are proposed milestones, not promises of release dates. Each has a usable increment, documented limitations and testable acceptance criteria. The architecture accounts for later features without implementing them prematurely.
+### Released milestones
+
+The current release is [v0.4.0](docs/releases/v0.4.0.md). The Cargo package is `business-integration-simulator` and the executable is `bis`. The [Docker build](README.md#docker) and [reporting workflow](README.md#try-a-reporting-workflow) are available today.
 
 | Version | Deliverable | Acceptance criteria |
 |---|---|---|
@@ -230,11 +232,20 @@ Versions below are proposed milestones, not promises of release dates. Each has 
 | v0.2 | Stateful runtime and management API: isolated instances, data, dynamic responses, lifecycle, history. | Two instances of the same scenario use different URL prefixes and independent state. Create/reset/delete works through the API. Stored records can be retrieved; reset restores initial values; interactions identify the matched rule. |
 | v0.3 | Workflow engine: schedules, webhooks, counters, state conditions, manual controls, clock abstraction and virtual-time control. | The synthetic reporting example demonstrates accepted, rejected and pending receipts independently across multiple reports; batched or individual polling is possible; configured webhooks and runtime controls work; advancing virtual time releases scheduled events; a reset cannot execute an earlier generation's pending actions. |
 | v0.4 | OpenAPI import and validation. | An OpenAPI specification produces a documented, editable scaffold; custom behaviors can be added; validation violations generate history warnings without blocking by default; optional strict validation is demonstrated. |
-| v0.5 | Management dashboard. | A tester can create, inspect, reset and delete instances, inspect history/state and operate supported controls using the management API. The headless API remains usable. |
-| v0.6 | Visual configuration and workflow authoring. | Supported file-based configurations can be loaded, edited, validated and exported without losing supported behavior; reusable templates can seed new scenarios. Unsupported fields are surfaced rather than silently deleted. |
-| Later | Optional persistence, messaging adapters, extensible scripting, dedicated authentication helpers and additional protocols. | Scope each capability against concrete integration cases before adding it. |
 
-The Cargo package is `business-integration-simulator` and the executable is `bis`. The first release includes a [Docker build and run workflow](README.md#docker). The end-to-end reference workflow is available in v0.3. We can revise milestones as implementation reveals dependencies. A stable v1.0 release should be defined once the core configuration and management contracts mature.
+### Planned milestones
+
+These are planning targets. Confirm scope and resolve the [open decisions](#9-decisions-still-open) when each milestone starts. Keep implementation focused on the active release and retain the earlier acceptance cases. The [engineering strategy](ENGINEERING_STRATEGY.md#8-progressive-rollout-and-release-checks) defines how to verify each increment.
+
+| Target | Deliverable | Acceptance criteria |
+|---|---|---|
+| v0.5 | Management dashboard, precompiled binaries and Docker registry publication | A tester can start the simulator from a downloaded binary or published image without compiling Rust. Through the management API, the dashboard can create, inspect, reset and delete instances, display state, history and contract warnings, advance virtual time and trigger permitted events. The headless API remains usable. |
+| v0.6 | Visual scenario editor, workflow designer and reusable templates | A tester can start from a template or file, edit endpoints, rules and scheduled events, validate and export the result, then run it with `bis`. Supported behavior survives the round trip. The editor flags unsupported fields and prevents silent data loss. |
+| v0.7 | Optional persistence, scenario catalog, history export and configurable retention | One process can host multiple scenario definitions. A tester can select one per instance, restore persisted state after restart and export retained, redacted interactions for one instance. In-memory runs remain available. |
+| v0.8 | Advanced matching, failure simulation, broader OpenAPI support and interaction assertions | A tester can match multiple path parameters, reproduce delayed responses and transport failures, check responses against an imported contract and assert the sequence of submissions and polls. Mismatches identify the failed expectation. |
+| v0.9 | Authentication, authorization, shared deployment and advanced webhooks | Shared deployments restrict management and instance access and enforce resource limits. A tester can simulate authentication flows independently of administrator access. Approved HTTPS destinations support bounded retries that respect reset and deletion. |
+| v1.0 | Stable public contracts, hardening, performance verification and release automation | Publish compatibility and migration guidance for configuration, CLI and management APIs. Verify the reporting workload against documented performance and resource budgets. Automate packaging, verification and authorized publication from the tested revision. |
+| Post-v1.0 | Messaging adapters, scripting, custom extensions and additional protocols | Scope each addition against a concrete integration case. Demonstrate that it preserves instance isolation, deterministic replay and bounded effects before adoption. |
 
 ### Release gate
 
@@ -272,7 +283,7 @@ Documentation must distinguish implemented behavior from planned capabilities. E
 
 Git is mandatory from v0.1. Track source, dependency manifests and lockfile, configuration examples, tests, documentation and release notes together. Use a simple branch workflow, focused commits with meaningful messages, and a stable main branch. Tag each verified release using a version such as `v0.1.0`, so its code, tests and documentation can be retrieved at the same revision. Exclude generated artifacts, local configuration and secrets according to the [contribution workflow](docs/contributing.md).
 
-The owner established the [GitHub repository](https://github.com/PokeThatWizard/business-integration-simulator) with an [MIT license](LICENSE). Publication automation remains open.
+The owner established the [GitHub repository](https://github.com/PokeThatWizard/business-integration-simulator) with an [MIT license](LICENSE). The [release procedure](docs/contributing.md#release-procedure) applies until the automated workflow is verified.
 
 Learning sessions occur at meaningful milestones, not for every change. Topics may include Rust's type system and error handling during configuration parsing, async HTTP and shared state during the runtime, concurrency and ownership during instance isolation, and scheduling/clock abstractions during workflows. The assistant handles routine implementation and explains significant design choices.
 
@@ -313,17 +324,16 @@ The [development tooling review](docs/contributing.md#development-tools) covers 
 
 ## 9. Decisions still open
 
-These are implementation decisions, not blockers to the product direction. They should be resolved in the relevant milestone:
-
-- Distribution channels and release automation.
-- Future schema evolution, expression language and dynamic path patterns.
-- Whether to extend the single startup definition to a scenario catalog.
-- Whether to extend local webhook delivery beyond fixed loopback targets or add retries.
-- Interaction log retention, redaction, export and administrative access for shared deployments.
-- Broader OpenAPI coverage, response checks and contract update tooling.
-- GUI technology and visual editor scope.
-- Extension protocol, scripting runtime and optional persistence.
+| Target | Decisions to resolve |
+|---|---|
+| v0.5 | Dashboard technology, safe state inspection, supported binary platforms, registry and artifact verification. |
+| v0.6 | Editor representation, template format and preservation of unsupported fields. |
+| v0.7 | Storage backend, catalog identity and versioning, restart behavior for pending events, retention limits, redaction and export format. |
+| v0.8 | Matching precedence, supported faults, OpenAPI coverage and update tooling, response validation policy and assertion syntax. |
+| v0.9 | Access model, mock authentication helpers, shared resource limits, permitted webhook destinations and retry policy. |
+| v1.0 | Compatibility guarantees, benchmark workloads and budgets, release automation and approval boundaries. |
+| Post-v1.0 | Protocol priorities, extension interface, scripting runtime and execution limits. |
 
 ## 10. Next step
 
-Use the [v0.4 acceptance cases](docs/v0.4-design.md#acceptance-checks) as regressions for v0.5. Review the management API against dashboard needs, especially safe state inspection, controls and interaction warnings, before adding the interface.
+Use the [v0.4 acceptance cases](docs/v0.4-design.md#acceptance-checks) as regressions for v0.5. Review the management API against dashboard needs, especially safe state inspection, controls and interaction warnings. Select binary targets and a container registry, then define how to verify both distribution paths with the reporting example.
