@@ -10,4 +10,5 @@ examples/**
 !examples/reporting.yaml
 !examples/reporting-stateful.yaml
 !examples/reporting-workflow.yaml
+!examples/reporting.openapi.yaml
 !LICENSE

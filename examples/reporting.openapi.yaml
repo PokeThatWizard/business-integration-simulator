@@ -1,0 +1,67 @@
+openapi: 3.0.4
+info:
+  title: Synthetic reporting
+  version: "1.0"
+paths:
+  /reports:
+    post:
+      operationId: submitReport
+      parameters:
+        - name: X-Client
+          in: header
+          required: true
+          schema: { type: string, minLength: 1 }
+          example: synthetic
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Submission' }
+            example: { trade: T-001, parties: 2 }
+      responses:
+        "201":
+          description: The submission has a reference
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reference: { type: string }
+              example: { reference: "1" }
+    get:
+      operationId: listReports
+      responses:
+        "200":
+          description: Current reports by reference
+          content:
+            application/json:
+              example: {}
+  /reports/{reference}:
+    parameters:
+      - name: reference
+        in: path
+        required: true
+        schema: { type: integer, minimum: 1 }
+    get:
+      operationId: pollReport
+      parameters:
+        - name: view
+          in: query
+          schema: { type: string, enum: [brief, full] }
+      responses:
+        "200":
+          description: Current receipt
+          content:
+            application/json:
+              examples:
+                pending:
+                  value: { report: { technical: PENDING, validation: PENDING } }
+components:
+  schemas:
+    Submission:
+      type: object
+      required: [trade, parties]
+      additionalProperties: false
+      properties:
+        trade: { type: string, minLength: 1 }
+        parties: { type: integer, minimum: 1, maximum: 2 }

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](docs/releases/v0.4.0.md) — 2026-12-21
+
+- Added [OpenAPI import](docs/openapi.md) for a subset of 3.0 and 3.1. Create a new schema 2 scenario with example responses, an embedded source snapshot and independently editable rules.
+- Added optional request checks for managed scenarios. Warnings include locations and codes in history. Strict mode returns 422 before counting the attempt or executing rule actions.
+- Added a [synthetic contract](examples/reporting.openapi.yaml) and Docker coverage for generated responses and the existing timed workflow under strict validation.
+- No migration is needed for existing scenarios. Use `--openapi` for a process-local contract override. File size, local references and supported request constraints are bounded. Response enforcement and full specification linting are outside this release.
+
 ## [0.3.0](docs/releases/v0.3.0.md) — 2026-12-20
 
 - Added [schema 3](docs/configuration.md#schema-3) with per-instance clocks, deterministic event scheduling, record guards, route counters and collection reads. Failed submissions roll back queued events, writes and IDs.

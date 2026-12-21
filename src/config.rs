@@ -8,7 +8,7 @@ pub const MAX_BYTES: usize = 1024 * 1024;
 
 const MAX_ITEMS: usize = 128;
 
-fn parse(text: &str) -> Result<Value, String> {
+pub(crate) fn parse(text: &str) -> Result<Value, String> {
     if text.len() > MAX_BYTES {
         return Err("configuration exceeds 1 MiB".into());
     }
@@ -45,6 +45,8 @@ struct File {
     initial_data: Option<Initial>,
     #[serde(default, deserialize_with = "present")]
     workflow: Option<crate::workflow::Definition>,
+    #[serde(default, deserialize_with = "present")]
+    contract: Option<Value>,
 }
 
 #[derive(Deserialize)]
@@ -102,7 +104,7 @@ pub(crate) fn check_name(name: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn valid_path(path: &str) -> bool {
+pub(crate) fn valid_path(path: &str) -> bool {
     path == "/"
         || path.strip_prefix('/').is_some_and(|p| {
             p.split('/').all(|segment| {
@@ -345,6 +347,15 @@ fn check_shape(value: &Value, path: &str, workflows: bool) -> Result<(), String>
 }
 
 pub fn load(text: &str) -> Result<Scenario, String> {
+    load_with_contract(text, None, false)
+}
+
+/// An explicitly supplied contract replaces the embedded snapshot for this run only.
+pub fn load_with_contract(
+    text: &str,
+    external: Option<&str>,
+    strict: bool,
+) -> Result<Scenario, String> {
     // Resolve YAML scalar types before typed deserialization to avoid string/number coercion.
     let value = parse(text)?;
     check_shape(&value, "scenario", value["schema_version"] == 3)?;
@@ -372,6 +383,21 @@ pub fn load(text: &str) -> Result<Scenario, String> {
         (3, None) => return Err("schema 3 requires initial_data".into()),
         _ => return Err("schema_version must be 1, 2 or 3".into()),
     };
+    let source = match external {
+        Some(text) => Some(parse(text).map_err(|e| format!("OpenAPI: {e}"))?),
+        None => file.contract,
+    };
+    if strict && source.is_none() {
+        return Err("--strict requires an OpenAPI contract".into());
+    }
+    if source.is_some() && initial.is_none() {
+        return Err("OpenAPI requires managed schema 2 or 3 for interaction history".into());
+    }
+    let contract = source
+        .as_ref()
+        .map(|root| crate::openapi::Contract::compile(root, strict))
+        .transpose()
+        .map_err(|e| format!("OpenAPI: {e}"))?;
     check_name(&file.name)?;
     if !(1..=MAX_ITEMS).contains(&file.routes.len()) {
         return Err(format!("routes requires 1–{MAX_ITEMS} entries"));
@@ -390,14 +416,14 @@ pub fn load(text: &str) -> Result<Scenario, String> {
             .validate(i, &mut warnings, initial.as_ref())
             .map_err(|e| format!("routes[{i}].{e}"))?;
         if routes.iter().any(|other: &Route| {
-            other.method == route.method
-                && (other.matches_path(&route.path) || route.matches_path(&other.path))
+            other.method == route.method && crate::engine::overlap(&route.path, &other.path)
         }) {
             return Err(format!("routes[{i}] ambiguous path {}", route.path));
         }
         routes.push(route);
     }
     Ok(Scenario {
+        contract,
         initial,
         name: file.name,
         routes,
