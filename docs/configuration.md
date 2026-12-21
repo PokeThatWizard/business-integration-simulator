@@ -2,6 +2,8 @@
 
 Choose [schema 1](#schema-1) for static, direct URLs, [schema 2](#schema-2) for isolated instances or [schema 3](#schema-3) for workflows. Supply one UTF-8 YAML file with `bis --config <path>`. Restart to load edits. Schemas 2 and 3 accept an optional top-level `contract` containing a local [OpenAPI document](openapi.md). See the [complete reporting scenario](../examples/reporting.yaml) and [request examples](../README.md).
 
+For trusted local inspection of schemas 2 and 3, add `--dashboard` to the launch command. See the [snapshot and visibility contract](management-api.md#dashboard-inspection). This option exposes record contents and requires no configuration file changes.
+
 ```yaml
 schema_version: 1
 name: example

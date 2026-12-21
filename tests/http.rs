@@ -24,6 +24,9 @@ mod contract;
 #[path = "support/docker.rs"]
 mod docker;
 
+#[path = "support/dashboard.rs"]
+mod dashboard;
+
 struct Server(Child, SocketAddr);
 
 impl Drop for Server {

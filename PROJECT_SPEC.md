@@ -1,11 +1,11 @@
 # Business Integration Simulator — Project Specification
 
 **Planning baseline:** 2026-12-19  
-**Status:** [v0.4.0](docs/releases/v0.4.0.md) supports local OpenAPI import and request validation alongside timed workflows, isolated instances and static responses. Later milestones remain planned.
+**Status:** [v0.5.0](docs/releases/v0.5.0.md) adds an opt-in management dashboard and native distribution. It supports local OpenAPI import and request validation alongside timed workflows, isolated instances and static responses. Later milestones remain planned.
 
 **Project identity:** Independent Rust open-source simulator. ETRM is the initial reference domain, not a dependency of the engine.
 
-The [v0.4 design and acceptance plan](docs/v0.4-design.md) records the agreed scope and the verification cases. The [configuration reference](docs/configuration.md) defines supported matching semantics. The [contribution workflow](docs/contributing.md) describes the repository and release process.
+The [v0.5 design and acceptance plan](docs/v0.5-design.md) records the agreed scope and the verification cases. The [configuration reference](docs/configuration.md) defines supported matching semantics. The [contribution workflow](docs/contributing.md) describes the repository and release process.
 
 ## 1. Purpose
 
@@ -110,7 +110,7 @@ flowchart TD
     C["Configuration files"] --> V["Parser and validator"]
     V --> D["Scenario definitions"]
     M["Management API"] --> R["Instance registry"]
-    G["Future dashboard"] --> M
+    G["Optional dashboard"] --> M
     D --> R
     H["Simulation HTTP API"] --> R
     R --> E["Rule and workflow engine"]
@@ -123,7 +123,7 @@ flowchart TD
 
 ### 5.1 Interfaces
 
-The management and simulation interfaces share a runtime but serve different purposes. All administrative operations used by a future GUI should be available through the management API so that automation can use the same capabilities.
+The management and simulation interfaces share a runtime but serve different purposes. All administrative operations used by the dashboard are available through the management API so that automation can use the same capabilities.
 
 Schemas 2 and 3 implement the [management API](docs/management-api.md) and instance paths below. Schema 3 adds workflow controls. Schema 1 retains direct routes.
 
@@ -134,6 +134,7 @@ Schemas 2 and 3 implement the [management API](docs/management-api.md) and insta
 | Management | `GET /admin/v1/instances/{id}` — inspect an instance. |
 | Management | `POST /admin/v1/instances/{id}/reset` — restore initial state. |
 | Management | `DELETE /admin/v1/instances/{id}` — delete an instance. |
+| Management | `GET /admin/v1/instances/{id}/snapshot` — inspect stored records, permitted events and history with `--dashboard`. |
 | Management | `GET /admin/v1/instances/{id}/interactions` — inspect history. |
 | Management | `POST /admin/v1/instances/{id}/controls` — advance virtual time or trigger a configured event. |
 | Simulation | `/instances/{id}/<configured-path>` — dispatch an integration request. |
@@ -198,7 +199,7 @@ Schemas 2 and 3 support optional request checks on configured routes. By default
 
 ### 5.7 Deployment and extensions
 
-v0.4 supports a standalone executable and a Linux container image for local and CI use. Both execute the same validated scenario. The Docker image includes static, stateful, timed and imported synthetic scenarios and accepts a read-only configuration mount. An external database is not needed initially. The simulator targets local development, disposable CI runs and eventually shared environments.
+v0.5 offers [Windows and Linux x86-64 archives](README.md#download-a-binary), an [optional embedded dashboard](docs/management-api.md#dashboard-inspection) and a Linux container image for local and CI use. Both execute the same validated scenario. The Docker image includes static, stateful, timed and imported synthetic scenarios and accepts a read-only configuration mount. An external database is not needed initially. The simulator targets local development, disposable CI runs and eventually shared environments.
 
 For shared deployment, management access, instance authorization, resource limits and log retention require explicit decisions. Configured mock authentication is different from protecting the management API itself.
 
@@ -224,7 +225,7 @@ The [runnable reporting workflow](examples/reporting-workflow.yaml) replaces the
 
 ### Released milestones
 
-The current release is [v0.4.0](docs/releases/v0.4.0.md). The Cargo package is `business-integration-simulator` and the executable is `bis`. The [Docker build](README.md#docker) and [reporting workflow](README.md#try-a-reporting-workflow) are available today.
+The current release is [v0.5.0](docs/releases/v0.5.0.md). The Cargo package is `business-integration-simulator` and the executable is `bis`. The [Docker build](README.md#docker) and [reporting workflow](README.md#try-a-reporting-workflow) are available today.
 
 | Version | Deliverable | Acceptance criteria |
 |---|---|---|
@@ -232,6 +233,7 @@ The current release is [v0.4.0](docs/releases/v0.4.0.md). The Cargo package is `
 | v0.2 | Stateful runtime and management API: isolated instances, data, dynamic responses, lifecycle, history. | Two instances of the same scenario use different URL prefixes and independent state. Create/reset/delete works through the API. Stored records can be retrieved; reset restores initial values; interactions identify the matched rule. |
 | v0.3 | Workflow engine: schedules, webhooks, counters, state conditions, manual controls, clock abstraction and virtual-time control. | The synthetic reporting example demonstrates accepted, rejected and pending receipts independently across multiple reports; batched or individual polling is possible; configured webhooks and runtime controls work; advancing virtual time releases scheduled events; a reset cannot execute an earlier generation's pending actions. |
 | v0.4 | OpenAPI import and validation. | An OpenAPI specification produces a documented, editable scaffold; custom behaviors can be added; validation violations generate history warnings without blocking by default; optional strict validation is demonstrated. |
+| v0.5 | Management dashboard, precompiled binaries and Docker registry publication | A tester can start the simulator from a downloaded binary or published image without compiling Rust. Through the management API, the dashboard can create, inspect, reset and delete instances, display state, history and contract warnings, advance virtual time and trigger permitted events. The headless API remains usable. |
 
 ### Planned milestones
 
@@ -239,7 +241,6 @@ These are planning targets. Confirm scope and resolve the [open decisions](#9-de
 
 | Target | Deliverable | Acceptance criteria |
 |---|---|---|
-| v0.5 | Management dashboard, precompiled binaries and Docker registry publication | A tester can start the simulator from a downloaded binary or published image without compiling Rust. Through the management API, the dashboard can create, inspect, reset and delete instances, display state, history and contract warnings, advance virtual time and trigger permitted events. The headless API remains usable. |
 | v0.6 | Visual scenario editor, workflow designer and reusable templates | A tester can start from a template or file, edit endpoints, rules and scheduled events, validate and export the result, then run it with `bis`. Supported behavior survives the round trip. The editor flags unsupported fields and prevents silent data loss. |
 | v0.7 | Optional persistence, scenario catalog, history export and configurable retention | One process can host multiple scenario definitions. A tester can select one per instance, restore persisted state after restart and export retained, redacted interactions for one instance. In-memory runs remain available. |
 | v0.8 | Advanced matching, failure simulation, broader OpenAPI support and interaction assertions | A tester can match multiple path parameters, reproduce delayed responses and transport failures, check responses against an imported contract and assert the sequence of submissions and polls. Mismatches identify the failed expectation. |
@@ -326,7 +327,6 @@ The [development tooling review](docs/contributing.md#development-tools) covers 
 
 | Target | Decisions to resolve |
 |---|---|
-| v0.5 | Dashboard technology, safe state inspection, supported binary platforms, registry and artifact verification. |
 | v0.6 | Editor representation, template format and preservation of unsupported fields. |
 | v0.7 | Storage backend, catalog identity and versioning, restart behavior for pending events, retention limits, redaction and export format. |
 | v0.8 | Matching precedence, supported faults, OpenAPI coverage and update tooling, response validation policy and assertion syntax. |
@@ -336,4 +336,4 @@ The [development tooling review](docs/contributing.md#development-tools) covers 
 
 ## 10. Next step
 
-Use the [v0.4 acceptance cases](docs/v0.4-design.md#acceptance-checks) as regressions for v0.5. Review the management API against dashboard needs, especially safe state inspection, controls and interaction warnings. Select binary targets and a container registry, then define how to verify both distribution paths with the reporting example.
+Use the [v0.5 acceptance cases](docs/v0.5-design.md#acceptance-checks) as regressions for v0.6. Define the editor's supported subset, template format and lossless round-trip checks against the reporting workflow before changing scenario authoring.

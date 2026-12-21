@@ -1,0 +1,71 @@
+name: Publish verified container
+
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Reviewed main commit (full SHA). Dispatch on the annotated version tag.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency: ghcr-${{ github.ref }}
+
+jobs:
+  publish:
+    if: github.ref_type == 'tag' && github.repository == 'PokeThatWizard/business-integration-simulator'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/pokethatwizard/business-integration-simulator
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require the reviewed release revision
+        env:
+          REVIEWED: ${{ inputs.revision }}
+        run: |
+          set -eu
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
+          test "$GITHUB_REF_NAME" = "v$version"
+          test "$(git cat-file -t "refs/tags/$GITHUB_REF_NAME")" = tag
+          test "$(git rev-parse HEAD)" = "$REVIEWED"
+          test "$(git rev-parse "refs/tags/$GITHUB_REF_NAME^{commit}")" = "$REVIEWED"
+          git merge-base --is-ancestor HEAD origin/main
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Build and verify the image
+        run: |
+          docker build --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" --label "org.opencontainers.image.version=$VERSION" -t "bis:$VERSION" .
+          cargo test --locked --test http docker::image_contract -- --ignored --exact | tee image-test.log
+          grep -F 'test result: ok. 1 passed' image-test.log
+      - name: Publish and verify the versioned image
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io' EXIT
+          target="$IMAGE:$VERSION"
+          if docker manifest inspect "$target" > /dev/null 2> registry-error; then
+            echo "Refusing to overwrite $target"
+            exit 1
+          fi
+          # GHCR may deny manifest access before the first package exists.
+          if ! grep -Ei 'manifest unknown|no such manifest|not found|name unknown' registry-error; then
+            cat registry-error
+            status=$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $GHCR_TOKEN" \
+              https://api.github.com/users/PokeThatWizard/packages/container/business-integration-simulator)
+            test "$status" = 404
+          fi
+          docker tag "bis:$VERSION" "$target"
+          docker push "$target"
+          docker pull "$target"
+          test "$(docker inspect -f '{{.Id}}' "$target")" = "$(docker inspect -f '{{.Id}}' "bis:$VERSION")"
+          docker inspect -f '{{index .RepoDigests 0}}' "$target" >> "$GITHUB_STEP_SUMMARY"

@@ -5,6 +5,9 @@
 !src/
 src/**
 !src/*.rs
+!src/dashboard.html
+!src/app.js
+!src/style.css
 !examples/
 examples/**
 !examples/reporting.yaml

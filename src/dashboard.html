@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Instances · Business Integration Simulator</title>
+  <link rel="stylesheet" href="/dashboard/style.css">
+  <script defer src="/dashboard/app.js"></script>
+</head>
+<body>
+  <aside>
+    <div class="brand">
+      <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
+        <rect width="36" height="36" rx="10" fill="#6554eb"/>
+        <path d="M8 13h8l4 10h8M8 23h5l4-10h11" stroke="white" fill="none" stroke-width="2.5" stroke-linecap="round"/>
+        <circle cx="27" cy="13" r="3" fill="#77ffda"/><circle cx="9" cy="23" r="3" fill="#77ffda"/>
+      </svg>
+      <strong>Business Integration<br>Simulator</strong>
+    </div>
+    <button id="create" class="primary"><span aria-hidden="true">＋</span> New instance</button>
+    <h2>Instances <span id="total"></span></h2>
+    <nav id="instances" aria-label="Instances"></nav>
+    <p class="foot">Local workspace<br>Use synthetic data only.</p>
+  </aside>
+  <main>
+    <header>
+      <strong>Management dashboard</strong>
+      <button id="refresh"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M16 9a6 6 0 1 0-1 5M16 4v5h-5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>Refresh</button>
+    </header>
+    <div id="notice" role="status"></div>
+    <section id="empty" hidden>
+      <svg width="220" height="92" viewBox="0 0 220 92" aria-hidden="true">
+        <path d="M32 46h156" stroke="#a99ffb" stroke-dasharray="4 4" stroke-width="2"/>
+        <g fill="#fff" stroke="#d7d2fa" stroke-width="2">
+          <rect x="4" y="24" width="46" height="44" rx="12"/><rect x="170" y="24" width="46" height="44" rx="12"/>
+        </g>
+        <rect x="76" y="12" width="68" height="68" rx="20" fill="#6554eb"/>
+        <g fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M19 41h16m-16 9h9m158-10 14 0m-14 10h14" stroke="#6554eb"/>
+          <path d="M94 39h31l-7-7m8 21H95l7 7" stroke="white"/>
+        </g>
+      </svg>
+      <h1>Start a simulation</h1>
+      <p>Create an isolated instance of the loaded scenario.<br>Its records, controls and interaction history will appear here.</p>
+      <button class="primary" id="start">Create instance</button>
+    </section>
+    <section id="detail" hidden>
+      <div class="row heading">
+        <div><p class="label" id="scenario"></p><h1 id="title"></h1></div>
+        <div class="row"><button id="reset">Reset</button><button id="delete" class="danger">Delete</button></div>
+      </div>
+      <div class="row url"><code id="base"></code><button id="copy">Copy URL</button></div>
+      <dl id="metrics"></dl>
+      <div class="split">
+        <article id="records">
+          <h2>Stored records</h2>
+          <div class="row" id="pickers">
+            <label>Collection<select id="collection"></select></label>
+            <label>Record key<select id="key"></select></label>
+          </div>
+          <pre id="value" tabindex="0"></pre>
+        </article>
+        <article id="controls">
+          <h2>Workflow controls</h2>
+          <form id="advance">
+            <label>Advance time (ms)<input id="milliseconds" type="number" min="0" max="9007199254740991" required value="5000"></label>
+            <button>Advance</button>
+          </form>
+          <form id="trigger">
+            <label>Manual event<select id="event"></select></label>
+            <label>Record key<select id="target" required></select></label>
+            <button>Trigger</button>
+          </form>
+          <p id="hint"></p>
+        </article>
+      </div>
+      <article id="history">
+        <div class="row"><h2>Interaction history</h2><span id="retained"></span></div>
+        <div class="scroll">
+          <table>
+            <thead><tr><th>Seq.</th><th>Gen.</th><th>Request / event</th><th>Rule</th><th>Status</th><th>Outcome &amp; warnings</th></tr></thead>
+            <tbody id="entries"></tbody>
+          </table>
+          <p id="nohistory">Send a request to the instance URL, then refresh to see activity.</p>
+        </div>
+      </article>
+    </section>
+  </main>
+</body>
+</html>

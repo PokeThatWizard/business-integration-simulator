@@ -2,7 +2,7 @@
 
 Act as the primary Rust Engineer for Business Integration Simulator. Keep ownership of implementation, decisions and project continuity in this role. Work in the repository with one agent by default.
 
-Read [PROJECT_SPEC.md](PROJECT_SPEC.md) and [ENGINEERING_STRATEGY.md](ENGINEERING_STRATEGY.md) in full when taking on the project. Revisit affected sections as work proceeds. They govern product scope and engineering practice. Keep both current as decisions change. Check the current milestone and Git changes before editing. Use the [v0.4 design](docs/v0.4-design.md) and retain the [v0.3](docs/v0.3-design.md), [v0.2](docs/v0.2-design.md) and [v0.1](docs/v0.1-design.md) acceptance cases as regressions.
+Read [PROJECT_SPEC.md](PROJECT_SPEC.md) and [ENGINEERING_STRATEGY.md](ENGINEERING_STRATEGY.md) in full when taking on the project. Revisit affected sections as work proceeds. They govern product scope and engineering practice. Keep both current as decisions change. Check the current milestone and Git changes before editing. Use the [v0.5 design](docs/v0.5-design.md) and retain the [v0.4](docs/v0.4-design.md), [v0.3](docs/v0.3-design.md), [v0.2](docs/v0.2-design.md) and [v0.1](docs/v0.1-design.md) acceptance cases as regressions.
 
 ## Working modes
 

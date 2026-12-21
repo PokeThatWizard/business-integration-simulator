@@ -98,6 +98,18 @@ fn image_contract() {
     let workflow = Container::run(None, &["--config", "/etc/bis/workflow.yaml"]);
     super::workflow::check_workflows(workflow.address());
 
+    let dashboard = Container::run(
+        None,
+        &[
+            "--config",
+            "/etc/bis/workflow.yaml",
+            "--openapi",
+            "/etc/bis/reporting.openapi.yaml",
+            "--dashboard",
+        ],
+    );
+    super::dashboard::check_dashboard(dashboard.address());
+
     let imported = Container::run(None, &["--config", "/etc/bis/imported.json"]);
     super::contract::check_imported(imported.address());
     let strict = Container::run(
