@@ -98,6 +98,20 @@ fn image_contract() {
     let workflow = Container::run(None, &["--config", "/etc/bis/workflow.yaml"]);
     super::workflow::check_workflows(workflow.address());
 
+    let imported = Container::run(None, &["--config", "/etc/bis/imported.json"]);
+    super::contract::check_imported(imported.address());
+    let strict = Container::run(
+        None,
+        &[
+            "--config",
+            "/etc/bis/workflow.yaml",
+            "--openapi",
+            "/etc/bis/reporting.openapi.yaml",
+            "--strict",
+        ],
+    );
+    super::contract::check_strict(strict.address());
+
     let invalid = Container::start(Some("duplicate.yaml"));
     let deadline = Instant::now() + TIMEOUT;
     loop {

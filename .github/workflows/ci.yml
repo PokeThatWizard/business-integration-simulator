@@ -25,9 +25,9 @@ jobs:
         if: runner.os == 'Linux'
       - run: cargo test --locked
       - run: cargo build --locked --release
-      - name: Build the v0.3 Linux image
+      - name: Build the v0.4 Linux image
         if: runner.os == 'Linux'
-        run: docker build --tag bis:0.3.0 .
+        run: docker build --tag bis:0.4.0 .
       - name: Verify the bundled and mounted Docker scenarios
         if: runner.os == 'Linux'
         run: cargo test --locked --test http docker::image_contract -- --ignored --exact

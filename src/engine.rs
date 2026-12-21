@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use crate::actions::{Program, Records};
 
 pub struct Scenario {
+    pub(crate) contract: Option<crate::openapi::Contract>,
     pub(crate) initial: Option<Records>,
     pub(crate) routes: Vec<Route>,
     pub(crate) name: String,
@@ -125,11 +126,19 @@ pub(crate) enum Decision<'a> {
     Fallback(Option<&'a Reply>),
 }
 
+fn capture<'a>(pattern: &str, path: &'a str) -> Option<&'a str> {
+    let prefix = pattern.strip_suffix("{id}")?;
+    path.strip_prefix(prefix)
+        .filter(|id| crate::actions::valid_key(id))
+}
+
+pub(crate) fn overlap(a: &str, b: &str) -> bool {
+    a == b || capture(a, b).is_some() || capture(b, a).is_some()
+}
+
 impl Route {
     pub fn capture<'a>(&self, path: &'a str) -> Option<&'a str> {
-        let prefix = self.path.strip_suffix("{id}")?;
-        path.strip_prefix(prefix)
-            .filter(|id| crate::actions::valid_key(id))
+        capture(&self.path, path)
     }
 
     pub fn matches_path(&self, path: &str) -> bool {

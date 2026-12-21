@@ -3,9 +3,12 @@ mod config;
 mod engine;
 mod http;
 mod instances;
+mod openapi;
+mod schema;
 mod webhook;
 mod workflow;
 
-pub use config::{MAX_BYTES, load};
+pub use config::{MAX_BYTES, load, load_with_contract};
 pub use engine::Scenario;
 pub use http::app;
+pub use openapi::import_openapi;

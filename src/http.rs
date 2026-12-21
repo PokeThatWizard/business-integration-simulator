@@ -14,7 +14,7 @@ use axum::{
 use percent_encoding::percent_decode_str;
 use std::{collections::BTreeSet, error::Error, sync::Arc};
 
-use crate::{instances::timestamp, workflow::Control};
+use crate::{instances::timestamp, openapi, schema::Warning, workflow::Control};
 use serde::Serialize;
 
 struct Runtime {
@@ -47,7 +47,7 @@ fn decode(s: &str) -> Result<String, ()> {
         .map_err(|_| ())
 }
 
-fn query_fields(raw: &str) -> Result<Fields, ()> {
+fn query_fields(raw: &str) -> Result<(Fields, BTreeSet<String>), ()> {
     let mut fields = Fields::new();
     let mut duplicates = BTreeSet::new();
     for pair in raw.split('&').filter(|s| !s.is_empty()) {
@@ -57,10 +57,10 @@ fn query_fields(raw: &str) -> Result<Fields, ()> {
             duplicates.insert(key);
         }
     }
-    for key in duplicates {
-        fields.remove(&key);
+    for key in &duplicates {
+        fields.remove(key);
     }
-    Ok(fields)
+    Ok((fields, duplicates))
 }
 
 fn header_fields(headers: &HeaderMap) -> Fields {
@@ -196,21 +196,53 @@ async fn read_body(body: Body) -> Result<axum::body::Bytes, Failure> {
 fn normalize(
     parts: &axum::http::request::Parts,
     body: &[u8],
-    needs_json: bool,
+    route: &crate::engine::Route,
+    key: Option<&str>,
+    contract: Option<&openapi::Contract>,
+    warnings: &mut Vec<Warning>,
 ) -> Result<Conditions, Failure> {
-    let query = query_fields(parts.uri.query().unwrap_or_default())
+    let (query, duplicate_query) = query_fields(parts.uri.query().unwrap_or_default())
         .map_err(|_| Failure(400, "invalid_query"))?;
-    let json = if needs_json && !body.is_empty() {
-        Some(serde_json::from_slice(body).map_err(|_| Failure(400, "invalid_json"))?)
+    let needs_json = route.needs_json();
+    let has_body = !body.is_empty();
+    let json = if has_body && (needs_json || contract.is_some()) {
+        serde_json::from_slice(body).ok()
     } else {
         None
     };
-    Ok(Conditions {
+    let fields = Conditions {
         headers: header_fields(&parts.headers),
         query,
         json,
         ..Conditions::default()
-    })
+    };
+    if let Some(contract) = contract {
+        let invalid_headers = parts
+            .headers
+            .keys()
+            .filter(|k| !fields.headers.contains_key(k.as_str()))
+            .map(|k| k.to_string())
+            .collect();
+        *warnings = contract
+            .check(openapi::Request {
+                method: &route.method,
+                pattern: &route.path,
+                key,
+                fields: &fields,
+                has_body,
+                invalid_headers: &invalid_headers,
+                duplicate_query: &duplicate_query,
+            })
+            .warnings;
+        if contract.strict && !warnings.is_empty() {
+            return Err(Failure(422, "contract_violation"));
+        }
+    }
+    // Preserve the simulator's JSON parsing contract even in advisory mode.
+    if needs_json && has_body && fields.json.is_none() {
+        return Err(Failure(400, "invalid_json"));
+    }
+    Ok(fields)
 }
 
 fn execute<'a>(
@@ -284,6 +316,7 @@ async fn serve(runtime: &Runtime, request: Request) -> Result<Response, Failure>
     let bytes = read_body(body).await;
     let mut allow = None;
     let mut pattern = None;
+    let mut warnings = Vec::new();
     let mut input = Conditions::default();
     let mut path_id = None;
     let selection = bytes.and_then(|body| {
@@ -296,12 +329,19 @@ async fn serve(runtime: &Runtime, request: Request) -> Result<Response, Failure>
         })?;
         pattern = Some(route.path.as_str());
         path_id = route.capture(path);
-        input = normalize(&parts, &body, route.needs_json())?;
+        input = normalize(
+            &parts,
+            &body,
+            route,
+            path_id,
+            scenario.contract.as_ref(),
+            &mut warnings,
+        )?;
         Ok(route)
     });
     let mut name = None;
     let result = if let Some(ticket) = ticket {
-        ticket.commit(timestamp(), method, pattern, |records| {
+        ticket.commit(timestamp(), method, pattern, warnings, |records| {
             let result = execute(selection, &input, path_id, Some(records), &mut name);
             (name, result)
         })

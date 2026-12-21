@@ -18,6 +18,9 @@ mod managed;
 #[path = "support/workflow.rs"]
 mod workflow;
 
+#[path = "support/contract.rs"]
+mod contract;
+
 #[path = "support/docker.rs"]
 mod docker;
 
@@ -32,8 +35,13 @@ impl Drop for Server {
 
 impl Server {
     fn start(config: &str) -> Self {
+        Self::with_options(config, &[])
+    }
+
+    fn with_options(config: &str, options: &[&str]) -> Self {
         let child = Command::new(env!("CARGO_BIN_EXE_bis"))
             .args(["--config", config, "--port", "0"])
+            .args(options)
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()

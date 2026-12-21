@@ -1,6 +1,7 @@
 use crate::{
     actions::{Failure, Records},
     engine::Reply,
+    schema::Warning,
     webhook::{self, Notice},
     workflow::{self, Clock, Control, Job},
 };
@@ -73,6 +74,8 @@ impl Instance {
 
 #[derive(Clone, Serialize)]
 pub(crate) struct Interaction {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    warnings: Vec<Warning>,
     #[serde(skip_serializing_if = "Option::is_none")]
     time_ms: Option<u64>,
     correlation_id: String,
@@ -161,6 +164,7 @@ pub(crate) fn timestamp() -> u64 {
 }
 
 struct Entry<'a> {
+    warnings: Vec<Warning>,
     timestamp_ms: u64,
     time_ms: Option<u64>,
     method: &'a str,
@@ -227,6 +231,7 @@ impl Instance {
             Err(Failure(status, reason)) => (*status, *reason),
         };
         self.record(Entry {
+            warnings: Vec::new(),
             timestamp_ms: timestamp(),
             time_ms: Some(time_ms),
             method: "EVENT",
@@ -256,6 +261,7 @@ impl Instance {
 
     fn delivery_result(&mut self, notice: &Notice, (status, outcome): (u16, &'static str)) {
         self.record(Entry {
+            warnings: Vec::new(),
             timestamp_ms: timestamp(),
             time_ms: Some(notice.time_ms),
             method: "WEBHOOK",
@@ -275,6 +281,7 @@ impl Instance {
             self.history.pop_front();
         }
         self.history.push_back(Interaction {
+            warnings: entry.warnings,
             correlation_id: format!("{}-{sequence}", self.id),
             instance_id: self.id,
             generation: self.generation,
@@ -466,6 +473,7 @@ impl Ticket {
         timestamp_ms: u64,
         method: &str,
         route: Option<&str>,
+        warnings: Vec<Warning>,
         execute: impl FnOnce(&mut Records) -> (Option<&'a str>, Result<Reply, Failure>),
     ) -> Result<Reply, Failure> {
         self.access(|i| {
@@ -485,6 +493,7 @@ impl Ticket {
                 Err(Failure(status, code)) => (*status, *code),
             };
             i.record(Entry {
+                warnings,
                 timestamp_ms,
                 time_ms: i.data.flow.as_ref().map(|f| f.now),
                 method,
@@ -512,7 +521,7 @@ mod tests {
         let old = registry.ticket(id).unwrap();
         registry.reset(id, &seed).unwrap();
         assert_eq!(
-            old.commit(0, "POST", None, |_| panic!("stale write"))
+            old.commit(0, "POST", None, vec![], |_| panic!("stale write"))
                 .unwrap_err(),
             Failure(409, "instance_reset")
         );
@@ -521,7 +530,7 @@ mod tests {
         registry.delete(id).unwrap();
         assert_ne!(registry.create(&seed, "test").unwrap().id, id);
         assert_eq!(
-            old.commit(1, "POST", None, |_| panic!("deleted write"))
+            old.commit(1, "POST", None, vec![], |_| panic!("deleted write"))
                 .unwrap_err(),
             NOT_FOUND
         );
@@ -542,7 +551,7 @@ mod tests {
             let _ = registry
                 .ticket(1)
                 .unwrap()
-                .commit(n as u64, "GET", None, |_| {
+                .commit(n as u64, "GET", None, vec![], |_| {
                     (None, Err(Failure(404, "route_not_found")))
                 });
         }

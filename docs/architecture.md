@@ -38,8 +38,14 @@ Use a sorted map keyed by deadline and insertion number. A single queue per inst
 
 The [webhook adapter](../src/webhook.rs) reuses Hyper HTTP/1 and Tokio. The fixed local address avoids DNS and redirects. A bounded FIFO separates delivery from event execution. Workers hold weak handles between operations. Reset or deletion aborts the workers. Every wake and delivery result rechecks the generation under the instance lock. A request that reached a receiver cannot be recalled. The [v0.3 acceptance plan](v0.3-design.md) covers those boundaries, including delayed controls and injected delivery failures.
 
+## OpenAPI contract boundary
+
+The [importer](../src/openapi.rs) and managed runtime compile the same restricted set of operations and [request schemas](../src/schema.rs). They reuse the existing budgeted YAML reader and JSON types. Explicitly rejecting unsupported request keywords keeps the strict mode predictable. Local references have expansion and depth budgets. Generated output passes through the production loader before the CLI creates a new file. The contract snapshot remains separate from editable behavior.
+
+The HTTP adapter normalizes inputs once, checks an immutable contract outside the instance lock and passes the findings through the original generation ticket. Warnings share the selected rule's history entry. Strict rejection reaches the same history path without executing the rule or consuming its counter. A reset during body input invalidates both the request and its findings. See the [v0.4 design](v0.4-design.md).
+
 ## Docker delivery
 
-The [multi-stage Dockerfile](../Dockerfile) builds the same executable with the locked dependencies and digest-pinned Rust and Debian images. The final image runs as UID and GID 10001 with a read-only root filesystem in the documented commands. The [build context](../.dockerignore) includes the Rust source, manifests, license and bundled reporting YAML. Local scenarios stay on the host.
+The [multi-stage Dockerfile](../Dockerfile) builds the same executable with the locked dependencies and digest-pinned Rust and Debian images. The final image runs as UID and GID 10001 with a read-only root filesystem in the documented commands. The [build context](../.dockerignore) includes the Rust source, manifests, license and bundled reporting YAML. The build runs the OpenAPI importer and copies the generated JSON and synthetic contract into the runtime image. Local scenarios stay on the host.
 
 Docker's entrypoint supplies `--bind 0.0.0.0` so port forwarding reaches the listener. The [example commands](../README.md#docker) publish on host loopback. Other containers on the same network may also reach the service. An optional read-only file mount replaces the default input at `/etc/bis/scenario.yaml`. Startup validation, route selection and error handling are shared with the standalone binary.

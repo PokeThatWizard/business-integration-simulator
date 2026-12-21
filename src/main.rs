@@ -1,8 +1,8 @@
-use business_integration_simulator::{MAX_BYTES, app, load};
+use business_integration_simulator::{MAX_BYTES, app, import_openapi, load_with_contract};
 use clap::Parser;
 use std::{
     fs::File,
-    io::Read,
+    io::{Read, Write},
     net::{Ipv4Addr, SocketAddrV4},
     path::PathBuf,
     process::ExitCode,
@@ -12,8 +12,24 @@ use std::{
 #[command(name = "bis", version, about)]
 struct Args {
     /// Path to a schema 1, 2 or 3 YAML scenario
+    #[arg(
+        long,
+        required_unless_present = "import_openapi",
+        conflicts_with = "import_openapi"
+    )]
+    config: Option<PathBuf>,
+    /// Generate an editable managed scenario from a local OpenAPI file
+    #[arg(long,requires="output",conflicts_with_all=["openapi","strict"])]
+    import_openapi: Option<PathBuf>,
+    /// New file to create, never overwrite
+    #[arg(long, requires = "import_openapi")]
+    output: Option<PathBuf>,
+    /// Supply a local request contract instead of the embedded snapshot
     #[arg(long)]
-    config: PathBuf,
+    openapi: Option<PathBuf>,
+    /// Reject request contract violations with HTTP 422
+    #[arg(long)]
+    strict: bool,
     /// IPv4 listen address. Use 0.0.0.0 inside a container for port forwarding.
     #[arg(long, default_value_t = Ipv4Addr::LOCALHOST)]
     bind: Ipv4Addr,
@@ -22,13 +38,27 @@ struct Args {
     port: u16,
 }
 
-async fn run(args: Args) -> Result<(), String> {
-    let path = args.config.display();
+fn read(file: &std::path::Path) -> Result<String, String> {
     let mut text = String::new();
-    File::open(&args.config)
+    File::open(file)
         .and_then(|f| f.take((MAX_BYTES + 1) as u64).read_to_string(&mut text))
+        .map_err(|e| format!("{}: {e}", file.display()))?;
+    Ok(text)
+}
+
+async fn run(args: Args) -> Result<(), String> {
+    if let (Some(input), Some(output)) = (args.import_openapi, args.output) {
+        let document =
+            import_openapi(&read(&input)?).map_err(|e| format!("{}: {e}", input.display()))?;
+        return File::create_new(&output)
+            .and_then(|mut file| file.write_all(document.as_bytes()))
+            .map_err(|e| format!("{}: {e}", output.display()));
+    }
+    let file = args.config.ok_or("missing --config")?;
+    let path = file.display();
+    let external = args.openapi.as_deref().map(read).transpose()?;
+    let scenario = load_with_contract(&read(&file)?, external.as_deref(), args.strict)
         .map_err(|e| format!("{path}: {e}"))?;
-    let scenario = load(&text).map_err(|e| format!("{path}: {e}"))?;
     for warning in scenario.warnings() {
         eprintln!("{path}: warning: {warning}");
     }

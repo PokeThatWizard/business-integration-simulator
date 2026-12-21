@@ -1,6 +1,6 @@
 # Scenario configuration and HTTP behavior
 
-Choose [schema 1](#schema-1) for static, direct URLs, [schema 2](#schema-2) for isolated instances or [schema 3](#schema-3) for workflows. Supply one UTF-8 YAML file with `bis --config <path>`. Restart to load edits. See the [complete reporting scenario](../examples/reporting.yaml) and [request examples](../README.md).
+Choose [schema 1](#schema-1) for static, direct URLs, [schema 2](#schema-2) for isolated instances or [schema 3](#schema-3) for workflows. Supply one UTF-8 YAML file with `bis --config <path>`. Restart to load edits. Schemas 2 and 3 accept an optional top-level `contract` containing a local [OpenAPI document](openapi.md). See the [complete reporting scenario](../examples/reporting.yaml) and [request examples](../README.md).
 
 ```yaml
 schema_version: 1
@@ -59,6 +59,7 @@ This rule requires all three conditions. A POST to `/check?client=001` with `X-M
 | 400 | `invalid_query` | Invalid percent escape or decoded UTF-8 on a known route. |
 | 400 | `invalid_json` | Nonempty body fails required JSON parsing. |
 | 404 | `no_matching_rule` | No winning rule or explicit fallback. |
+| 422 | `contract_violation` | Strict OpenAPI validation found a violation on a configured route. See [warnings](openapi.md#validation-and-history). |
 
 The HTTP stack can reject malformed framing before dispatch. Invalid files and bind failures exit nonzero. Startup errors identify the file or address. Request diagnostics on stderr identify rule selection or failure and status without logging payloads, headers or query strings. Schema 2 and 3 instances retain interaction history.
 

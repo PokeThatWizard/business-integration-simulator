@@ -44,6 +44,10 @@ The summary's `interactions` counts all recorded entries since creation, includi
 
 Use `sequence` for ordering. The Unix timestamp in milliseconds is diagnostic. The correlation ID combines the instance and sequence numbers. The method is capped at 32 characters. Route and rule are null when unavailable. The route is the configured pattern, excluding captured values. For simulation requests, outcome is `respond`, `fallback` or the error code. Raw payloads, query strings and headers are omitted. Startup configuration warnings go to stderr. Management calls themselves, requests for missing instances, obsolete generation attempts and transport failures before dispatch do not enter history.
 
+### Request contract warnings
+
+Managed simulations can attach an [OpenAPI request contract](openapi.md). A violating entry adds a `warnings` array of location and code pairs. Advisory mode records the configured result as usual. In strict mode the entry has status 422, outcome `contract_violation` and a null rule. Valid requests omit this field. Control calls and event history do not undergo request validation.
+
 ## Errors
 
 Errors use JSON such as `{"error":"instance_not_found"}`. Unsupported methods return 405 and an Allow header. The [HTTP and action errors](configuration.md) also apply to simulation requests.
