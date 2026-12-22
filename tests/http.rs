@@ -27,6 +27,9 @@ mod docker;
 #[path = "support/dashboard.rs"]
 mod dashboard;
 
+#[path = "support/designer.rs"]
+mod designer;
+
 struct Server(Child, SocketAddr);
 
 impl Drop for Server {

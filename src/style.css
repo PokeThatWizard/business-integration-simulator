@@ -75,3 +75,7 @@ td p { color: #924509; background: #fff3da; margin-top: 5px; padding: 2px 7px; b
   #trigger button { width: 100% }
   #history .row { flex-wrap: wrap }
 }
+
+.designer-link { margin-left: auto; font-size: 14px; font-weight: 600; color: var(--purple); text-decoration: none }
+.designer-link:hover { text-decoration: underline }
+@media (max-width: 640px) { header { flex-wrap: wrap } .designer-link { order: 3; width: 100% } }

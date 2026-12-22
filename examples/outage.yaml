@@ -1,0 +1,11 @@
+schema_version: 1
+name: temporary-outage
+routes:
+  - method: GET
+    path: /health
+    rules:
+      - name: outage
+        when: { headers: { X-Test-Case: outage } }
+        actions:
+          - respond: { status: 503, json: { error: temporarily_unavailable } }
+    fallback: { status: 200, json: { ready: true } }

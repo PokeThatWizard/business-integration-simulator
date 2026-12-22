@@ -21,6 +21,7 @@ struct Runtime {
     scenario: Scenario,
     instances: Registry,
     dashboard: bool,
+    design_slots: Arc<tokio::sync::Semaphore>,
 }
 
 pub fn app(scenario: Scenario) -> Router {
@@ -42,6 +43,7 @@ fn router(scenario: Scenario, dashboard: bool) -> Router {
             scenario,
             instances: Registry::default(),
             dashboard,
+            design_slots: Arc::new(tokio::sync::Semaphore::new(2)),
         }))
 }
 
@@ -298,6 +300,12 @@ fn execute<'a>(
 
 fn dashboard_asset(path: &str, method: &str, body: &[u8]) -> Result<Response, Failure> {
     let (mime, content) = match path {
+        "/dashboard/designer" => ("text/html; charset=utf-8", include_str!("designer.html")),
+        "/dashboard/designer.js" => (
+            "text/javascript; charset=utf-8",
+            include_str!("designer.js"),
+        ),
+        "/dashboard/designer.css" => ("text/css; charset=utf-8", include_str!("designer.css")),
         "/dashboard" | "/dashboard/" => {
             ("text/html; charset=utf-8", include_str!("dashboard.html"))
         }
@@ -319,6 +327,64 @@ fn dashboard_asset(path: &str, method: &str, body: &[u8]) -> Result<Response, Fa
     ], content).into_response())
 }
 
+async fn design(
+    runtime: &Runtime,
+    path: &str,
+    method: &str,
+    body: Body,
+) -> Result<Response, Failure> {
+    let template = match path {
+        "validate" | "openapi" => None,
+        _ => Some(
+            path.strip_prefix("templates/")
+                .and_then(crate::designer::template)
+                .ok_or(Failure(404, "route_not_found"))?,
+        ),
+    };
+    let allowed = if template.is_some() { "GET" } else { "POST" };
+    if method != allowed {
+        return Ok(wrong_method(allowed));
+    }
+    let bytes = read_body(body).await?;
+    let source = if let Some(text) = template {
+        if !bytes.is_empty() {
+            return Err(Failure(400, "unexpected_body"));
+        }
+        text.to_owned()
+    } else {
+        String::from_utf8(bytes.to_vec()).map_err(|_| Failure(400, "invalid_utf8"))?
+    };
+    let slot = runtime
+        .design_slots
+        .clone()
+        .try_acquire_owned()
+        .map_err(|_| Failure(503, "designer_busy"))?;
+    let openapi = path == "openapi";
+    let result = tokio::task::spawn_blocking(move || {
+        let _slot = slot;
+        crate::designer::prepare(&source, openapi)
+    })
+    .await
+    .map_err(|_| Failure(500, "designer_unavailable"))?;
+    let response = match result {
+        Ok(doc) => json(StatusCode::OK, doc)?,
+        Err(message) => json(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            serde_json::json!({
+                "error":"invalid_document", "message":message
+            }),
+        )?,
+    };
+    Ok((
+        [
+            (header::CACHE_CONTROL, "no-store"),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        ],
+        response,
+    )
+        .into_response())
+}
+
 async fn dispatch(State(runtime): State<Arc<Runtime>>, request: Request) -> Response {
     serve(&runtime, request).await.unwrap_or_else(failure)
 }
@@ -333,6 +399,11 @@ async fn serve(runtime: &Runtime, request: Request) -> Result<Response, Failure>
             return dashboard_asset(path, method, &read_body(body).await?);
         }
         if let Some(admin_path) = path.strip_prefix("/admin/v1/") {
+            if runtime.dashboard
+                && let Some(operation) = admin_path.strip_prefix("designer/")
+            {
+                return design(runtime, operation, method, body).await;
+            }
             if let Some(id) = admin_path
                 .strip_prefix("instances/")
                 .and_then(|p| p.strip_suffix("/controls"))

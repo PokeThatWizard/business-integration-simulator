@@ -24,6 +24,8 @@ Append `base_path` to the server origin to get the integration base URL. For exa
 
 ## Dashboard inspection
 
+The same flag exposes the [designer API](designer.md#designer-api). Designer requests operate on submitted definitions only and leave the instance registry unchanged.
+
 Follow the [dashboard walkthrough](../README.md#try-the-dashboard) and open `/dashboard`. The assets and snapshot return 404 on managed servers without the flag. Schema 1 rejects it before binding.
 
 `GET /admin/v1/instances/{id}/snapshot` takes no body. A new workflow instance returns a view like this.

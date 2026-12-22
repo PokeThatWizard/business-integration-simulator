@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.6.0](docs/releases/v0.6.0.md) — 2026-12-22
+
+- Added a [visual designer](docs/designer.md) for all three schemas, including ordered actions, condition and fallback controls, an event diagram, manual triggers and loopback webhooks.
+- Added six reusable templates and stateless document validation and OpenAPI import on dashboard-enabled servers. Exports reload as compact JSON. Invalid imports leave the current draft intact.
+- Added packaged browser replay and Docker coverage. No schema or CLI migration. Use a fresh process for exports. Comments and formatting are not preserved.
+
 ## [0.5.0](docs/releases/v0.5.0.md) — 2026-12-22
 
 - Added an opt-in [management dashboard](README.md#try-the-dashboard) for instance lifecycle, inspection, virtual time, manual events and contract warnings.

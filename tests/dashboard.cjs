@@ -80,6 +80,7 @@ async function main() {
     assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
     browser = await chromium.launch({ channel: process.platform === "win32" ? "msedge" : "chrome" });
     await verify(browser, origin);
+    await require("./designer.cjs")(browser, origin, resolve(binary));
     console.log("Dashboard and API parity verified");
   } finally {
     server.kill();

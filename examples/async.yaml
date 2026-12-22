@@ -1,0 +1,27 @@
+schema_version: 3
+name: async-jobs
+initial_data: { jobs: {} }
+workflow:
+  clock: virtual
+  events:
+    finish:
+      collection: jobs
+      set: { state: complete }
+      manual: true
+routes:
+  - method: POST
+    path: /jobs
+    rules:
+      - name: submit
+        actions:
+          - generate_id: { as: id }
+          - store: { collection: jobs, key: "${vars.id}", value: { state: pending } }
+          - schedule: { event: finish, key: "${vars.id}", after_ms: 1000 }
+          - respond: { status: 202, json: { id: "${vars.id}" } }
+  - method: GET
+    path: /jobs/{id}
+    rules:
+      - name: poll
+        actions:
+          - retrieve: { collection: jobs, key: "${request.path.id}", as: job }
+          - respond: { status: 200, json: "${vars.job}" }

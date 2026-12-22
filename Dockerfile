@@ -2,6 +2,7 @@ FROM rust:1.100.1-slim-bookworm@sha256:47145dcd375f5f2a29b245a79009b5a341c6001cf
 WORKDIR /build
 COPY Cargo.toml Cargo.lock ./
 COPY src/ src/
+COPY examples/ examples/
 RUN cargo build --locked --release --bin bis
 COPY examples/reporting.openapi.yaml ./
 RUN ./target/release/bis --import-openapi reporting.openapi.yaml --output imported.json

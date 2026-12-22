@@ -24,6 +24,8 @@ routes:
 
 This rule requires all three conditions. A POST to `/check?client=001` with `X-Mode: strict` and body `{"items":[1,2]}` matches. A request missing the header gets the configured 422 fallback.
 
+The [scenario designer](designer.md) opens valid files in all three schemas and exports JSON that loads with the same command. Choose a schema when creating a draft. No new configuration keys are needed.
+
 ## Schema 1
 
 | Mapping | Required | Optional |

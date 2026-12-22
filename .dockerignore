@@ -8,10 +8,16 @@ src/**
 !src/dashboard.html
 !src/app.js
 !src/style.css
+!src/designer.html
+!src/designer.css
+!src/designer.js
 !examples/
 examples/**
 !examples/reporting.yaml
 !examples/reporting-stateful.yaml
 !examples/reporting-workflow.yaml
 !examples/reporting.openapi.yaml
+!examples/async.yaml
+!examples/outage.yaml
+!examples/webhook.yaml
 !LICENSE
