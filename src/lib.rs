@@ -1,5 +1,6 @@
 mod actions;
 mod config;
+mod designer;
 mod engine;
 mod http;
 mod instances;

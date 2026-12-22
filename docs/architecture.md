@@ -55,3 +55,9 @@ Docker's entrypoint supplies `--bind 0.0.0.0` so port forwarding reaches the lis
 The [opt-in router](../src/http.rs) embeds three assets. A [plain browser client](../src/app.js) calls the same management API as automation. Commands run serially and never retry automatically. Explicit refresh avoids background polling and leaves selection under the tester's control.
 
 The [snapshot](management-api.md#dashboard-inspection) captures immutable handles to bounded records, cloned history, permitted event names and a summary while holding one instance lock. JSON serialization and transport run after the lock is released. This costs a bounded copy of the index and history per request and prevents combining two generations. Rendering data as text and restricting asset origins keeps submitted markup inert. See the [design and checks](v0.5-design.md).
+
+## Scenario authoring
+
+The [designer](designer.md) edits the uncompiled definition in a browser tab. Selecting a built-in template reads one of six embedded files. No server-side file access, persistence or runtime replacement is needed. A second process can run the export without touching existing instances. Dashboard opt-in keeps all designer routes outside schema 1 and headless dispatch.
+
+The [document adapter](../src/designer.rs) checks the source tree against the normalized export and loads the download through the production validator. The HTTP adapter runs validation in a blocking task with two permits per server. The worker owns its permit through completion, including client disconnects. The [browser](../src/designer.js) keeps number tokens and edited JSON fragments intact for that check. The model preserves declaration order even when execution would sort rules by priority. The [acceptance plan](v0.6-design.md) describes the trade-offs.

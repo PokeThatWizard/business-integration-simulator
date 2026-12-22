@@ -1,11 +1,11 @@
 # Business Integration Simulator — Project Specification
 
 **Planning baseline:** 2026-12-19  
-**Status:** [v0.5.0](docs/releases/v0.5.0.md) adds an opt-in management dashboard and native distribution. It supports local OpenAPI import and request validation alongside timed workflows, isolated instances and static responses. Later milestones remain planned.
+**Status:** [v0.6.0](docs/releases/v0.6.0.md) adds a [scenario designer](docs/designer.md), workflow editing and six reusable templates to the opt-in dashboard. It supports local OpenAPI import and request validation alongside timed workflows, isolated instances and static responses. Later milestones remain planned.
 
 **Project identity:** Independent Rust open-source simulator. ETRM is the initial reference domain, not a dependency of the engine.
 
-The [v0.5 design and acceptance plan](docs/v0.5-design.md) records the agreed scope and the verification cases. The [configuration reference](docs/configuration.md) defines supported matching semantics. The [contribution workflow](docs/contributing.md) describes the repository and release process.
+The [v0.6 design and acceptance plan](docs/v0.6-design.md) records the agreed scope and the verification cases. The [configuration reference](docs/configuration.md) defines supported matching semantics. The [contribution workflow](docs/contributing.md) describes the repository and release process.
 
 ## 1. Purpose
 
@@ -42,7 +42,7 @@ The primary user may be a developer, QA engineer or business analyst. The first 
 | API contracts | Optional OpenAPI import; accepting requests with warnings for violations by default; strict mode optional. |
 | Deployment | Standalone Rust executable and Docker support; local, CI and shared environments; in-memory storage initially. |
 | Version control | Required from v0.1: Git tracks implementation, tests, examples and documentation together; releases are version-tagged. |
-| GUI | Management dashboard first; visual configuration editor later. |
+| GUI | Management dashboard, visual scenario editor and workflow designer. |
 
 ### Boundaries
 
@@ -199,7 +199,7 @@ Schemas 2 and 3 support optional request checks on configured routes. By default
 
 ### 5.7 Deployment and extensions
 
-v0.5 offers [Windows and Linux x86-64 archives](README.md#download-a-binary), an [optional embedded dashboard](docs/management-api.md#dashboard-inspection) and a Linux container image for local and CI use. Both execute the same validated scenario. The Docker image includes static, stateful, timed and imported synthetic scenarios and accepts a read-only configuration mount. An external database is not needed initially. The simulator targets local development, disposable CI runs and eventually shared environments.
+v0.6 offers [Windows and Linux x86-64 archives](README.md#download-a-binary), an [optional embedded dashboard](docs/management-api.md#dashboard-inspection) and a Linux container image for local and CI use. Both execute the same validated scenario. The Docker image includes static, stateful, timed and imported synthetic scenarios and accepts a read-only configuration mount. An external database is not needed initially. The simulator targets local development, disposable CI runs and eventually shared environments.
 
 For shared deployment, management access, instance authorization, resource limits and log retention require explicit decisions. Configured mock authentication is different from protecting the management API itself.
 
@@ -217,7 +217,7 @@ Proposed design conventions:
 - Response and data templates may refer to request values, path variables and generated values.
 - Actions have typed parameters; conditions and actions are validated before use.
 - Runtime controls modify instance behavior through named, configured mechanisms rather than editing the source definition by default.
-- Configuration files become the source of truth for the eventual visual editor.
+- The [designer](docs/designer.md) reads scenario files and templates, preserves uncompiled values and ordered lists, and exports revalidated JSON. It never replaces a running configuration. Unsupported fields are errors. Comments and layout are outside the data model.
 
 The [runnable reporting workflow](examples/reporting-workflow.yaml) replaces the original illustrative draft. It shows the supported schema 3 syntax with ordered actions, keyed events, field guards, batch reads and individual polling. The [walkthrough](README.md#try-a-reporting-workflow) demonstrates independent accepted, rejected and held receipts. Use the [OpenAPI walkthrough](README.md#try-openapi-validation) to add a request contract without editing the workflow. Provider authentication remains outside this example.
 
@@ -225,7 +225,7 @@ The [runnable reporting workflow](examples/reporting-workflow.yaml) replaces the
 
 ### Released milestones
 
-The current release is [v0.5.0](docs/releases/v0.5.0.md). The Cargo package is `business-integration-simulator` and the executable is `bis`. The [Docker build](README.md#docker) and [reporting workflow](README.md#try-a-reporting-workflow) are available today.
+The current release is [v0.6.0](docs/releases/v0.6.0.md). The Cargo package is `business-integration-simulator` and the executable is `bis`. The [Docker build](README.md#docker) and [reporting workflow](README.md#try-a-reporting-workflow) are available today.
 
 | Version | Deliverable | Acceptance criteria |
 |---|---|---|
@@ -234,6 +234,7 @@ The current release is [v0.5.0](docs/releases/v0.5.0.md). The Cargo package is `
 | v0.3 | Workflow engine: schedules, webhooks, counters, state conditions, manual controls, clock abstraction and virtual-time control. | The synthetic reporting example demonstrates accepted, rejected and pending receipts independently across multiple reports; batched or individual polling is possible; configured webhooks and runtime controls work; advancing virtual time releases scheduled events; a reset cannot execute an earlier generation's pending actions. |
 | v0.4 | OpenAPI import and validation. | An OpenAPI specification produces a documented, editable scaffold; custom behaviors can be added; validation violations generate history warnings without blocking by default; optional strict validation is demonstrated. |
 | v0.5 | Management dashboard, precompiled binaries and Docker registry publication | A tester can start the simulator from a downloaded binary or published image without compiling Rust. Through the management API, the dashboard can create, inspect, reset and delete instances, display state, history and contract warnings, advance virtual time and trigger permitted events. The headless API remains usable. |
+| v0.6 | Visual scenario editor, workflow designer and reusable templates | A tester can start from a template or file, edit endpoints, rules and scheduled events, validate and export the result, then run it with `bis`. Supported behavior survives the round trip. The editor flags unsupported fields and prevents silent data loss. |
 
 ### Planned milestones
 
@@ -241,7 +242,6 @@ These are planning targets. Confirm scope and resolve the [open decisions](#9-de
 
 | Target | Deliverable | Acceptance criteria |
 |---|---|---|
-| v0.6 | Visual scenario editor, workflow designer and reusable templates | A tester can start from a template or file, edit endpoints, rules and scheduled events, validate and export the result, then run it with `bis`. Supported behavior survives the round trip. The editor flags unsupported fields and prevents silent data loss. |
 | v0.7 | Optional persistence, scenario catalog, history export and configurable retention | One process can host multiple scenario definitions. A tester can select one per instance, restore persisted state after restart and export retained, redacted interactions for one instance. In-memory runs remain available. |
 | v0.8 | Advanced matching, failure simulation, broader OpenAPI support and interaction assertions | A tester can match multiple path parameters, reproduce delayed responses and transport failures, check responses against an imported contract and assert the sequence of submissions and polls. Mismatches identify the failed expectation. |
 | v0.9 | Authentication, authorization, shared deployment and advanced webhooks | Shared deployments restrict management and instance access and enforce resource limits. A tester can simulate authentication flows independently of administrator access. Approved HTTPS destinations support bounded retries that respect reset and deletion. |
@@ -327,7 +327,6 @@ The [development tooling review](docs/contributing.md#development-tools) covers 
 
 | Target | Decisions to resolve |
 |---|---|
-| v0.6 | Editor representation, template format and preservation of unsupported fields. |
 | v0.7 | Storage backend, catalog identity and versioning, restart behavior for pending events, retention limits, redaction and export format. |
 | v0.8 | Matching precedence, supported faults, OpenAPI coverage and update tooling, response validation policy and assertion syntax. |
 | v0.9 | Access model, mock authentication helpers, shared resource limits, permitted webhook destinations and retry policy. |
@@ -336,4 +335,4 @@ The [development tooling review](docs/contributing.md#development-tools) covers 
 
 ## 10. Next step
 
-Use the [v0.5 acceptance cases](docs/v0.5-design.md#acceptance-checks) as regressions for v0.6. Define the editor's supported subset, template format and lossless round-trip checks against the reporting workflow before changing scenario authoring.
+Use the [v0.6 acceptance cases](docs/v0.6-design.md#acceptance-checks) as regressions for v0.7. Define catalog identity, optional persistence, restart semantics for pending work, and redacted history export and retention before changing runtime ownership.

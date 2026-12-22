@@ -1,0 +1,21 @@
+schema_version: 3
+name: callback
+initial_data:
+  jobs:
+    sample: { state: pending }
+workflow:
+  clock: virtual
+  events:
+    notify:
+      collection: jobs
+      set: { state: complete }
+      manual: true
+      webhook: http://127.0.0.1:8123/notify
+routes:
+  - method: GET
+    path: /jobs/{id}
+    rules:
+      - name: poll
+        actions:
+          - retrieve: { collection: jobs, key: "${request.path.id}", as: job }
+          - respond: { status: 200, json: "${vars.job}" }

@@ -109,6 +109,7 @@ fn image_contract() {
         ],
     );
     super::dashboard::check_dashboard(dashboard.address());
+    super::designer::check_designer(dashboard.address());
 
     let imported = Container::run(None, &["--config", "/etc/bis/imported.json"]);
     super::contract::check_imported(imported.address());

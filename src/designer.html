@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Scenario designer · Business Integration Simulator</title>
+  <link rel="stylesheet" href="/dashboard/style.css">
+  <link rel="stylesheet" href="/dashboard/designer.css">
+  <script defer src="/dashboard/designer.js"></script>
+</head>
+<body>
+  <header>
+    <a href="/dashboard">← Dashboard</a>
+    <strong>Scenario designer</strong>
+    <button id="library">New or import</button>
+    <button id="validate">Validate &amp; preview</button>
+    <button class="primary" id="export">Export JSON ↓</button>
+  </header>
+  <main>
+    <div id="notice" role="status"></div>
+    <section id="home">
+      <div class="intro">
+        <p class="label">Scenario library</p>
+        <h1>Design a simulation</h1>
+        <p>Start with a copy, import a file or build from scratch. Drafts stay separate from running instances.</p>
+      </div>
+      <div class="row toolbox">
+        <button id="open">Open YAML or JSON</button>
+        <button id="openapi">Import OpenAPI</button>
+        <input hidden type="file" id="file" accept=".json,.yml,.yaml">
+        <select id="schema" aria-label="New scenario type">
+          <option value="1">Static · schema 1</option>
+          <option value="2">Stateful · schema 2</option>
+          <option value="3">Workflow · schema 3</option>
+        </select>
+        <button id="blank" class="primary">＋ New scenario</button>
+      </div>
+      <h2>Start from a template</h2>
+      <div id="templates"></div>
+      <p class="note">Use synthetic data only. Files go to this simulator for validation. Export your work before leaving.</p>
+      <button id="resume" hidden>← Resume draft</button>
+    </section>
+    <section id="workspace" hidden>
+      <div class="row project">
+        <label>Scenario name<input id="name" maxlength="64"></label>
+        <span id="kind"></span><span id="state"></span>
+      </div>
+      <div class="layout">
+        <article class="rail">
+          <button id="data">Initial data</button>
+          <button id="workflow">Workflow &amp; events</button>
+          <button id="contract">OpenAPI contract</button>
+          <div class="row"><h2>Endpoints</h2><button id="add-route">＋ Add</button></div>
+          <div id="routes"></div>
+        </article>
+        <article id="panel"></article>
+      </div>
+    </section>
+  </main>
+  <dialog id="preview">
+    <div class="row"><h2>Validated configuration</h2><button id="close">Close</button></div>
+    <p id="warnings"></p>
+    <pre id="source" tabindex="0"></pre>
+    <p>Download the file and run this command from its directory. Choose an unused port.</p>
+    <pre id="command"></pre>
+    <button id="download" class="primary">Download JSON ↓</button>
+  </dialog>
+</body>
+</html>

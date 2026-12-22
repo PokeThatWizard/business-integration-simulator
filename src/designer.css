@@ -1,0 +1,82 @@
+body { display: block }
+header { background: #171d35; color: white; padding: 16px 4vw; flex-wrap: wrap }
+header a { color: #d3d9fa; text-decoration: none; font-size: 14px }
+header strong { margin-right: auto; margin-left: 12px; padding-left: 22px; border-left: 1px solid #494f69; font-size: 18px }
+header button:not(.primary) { background: #282f4c; border-color: #494f69; color: white }
+header button:hover { border-color: #a99dfb }
+main { max-width: 1330px }
+#home { max-width: 1020px; margin: 0 auto }
+.intro { margin: 7vh 0 26px }
+.intro h1 { margin: 6px 0; font-size: clamp(29px,4vw,40px) }
+.toolbox { justify-content: start; margin: 22px 0 36px }
+.toolbox select { width: auto; margin: 0 0 0 auto }
+.row { flex-wrap: wrap }
+#templates { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 16px; margin: 15px 0 24px }
+#templates button { display: grid; grid-template-columns: 1fr auto; text-align: left; align-content: start; padding: 22px; border-radius: 14px; white-space: normal; border-color: var(--line); box-shadow: 0 4px 10px #19213904 }
+#templates button:hover { border-color: #8071e8; background: #fbfaff; box-shadow: 0 5px 16px #3921cf10 }
+#templates b { font-size: 18px; grid-column: 1/-1; margin-top: 10px }
+#templates small { font-size: 14px; font-weight: 400; color: var(--muted); grid-column: 1/-1 }
+#templates span,.tag,#kind { padding: 4px 9px; font-size: 12px; font-weight: 650; color: #4733b7; background: #efeaff; border-radius: 6px; justify-self: start }
+#templates button:nth-child(3n+2) span,.tag.GET { color: #046756; background: #d9f6ec }
+#templates button:nth-child(3n) span,.tag.POST { color: #165897; background: #e0eeff }
+#templates i { font: 22px system-ui; color: #6653d9 }
+.note,#state { font-size: 13px; color: var(--muted) }
+#resume { margin-top: 20px }
+.project { justify-content: start; margin: 22px 0; gap: 16px }
+.project label { flex: 0 1 350px }
+#name { font-weight: 650; font-size: 18px }
+.layout { display: grid; grid-template-columns: 270px minmax(0,1fr); gap: 18px; align-items: start }
+.rail { padding: 14px }
+.rail .row { margin: 12px 0 8px; padding: 10px 6px 0; border-top: 1px solid var(--line) }
+.rail>button, #routes button { display: flex; width: 100%; justify-content: start; border: 0; text-align: left; white-space: normal; overflow-wrap: anywhere }
+#routes { max-height: 55vh; overflow: auto }
+#routes button { padding: 12px 8px; font: 13px/1.5 Consolas, monospace }
+button[aria-current] { color: var(--purple); background: #f0edff }
+#panel { padding: clamp(14px,2.4vw,30px) }
+h2 { font-size: 18px }
+h3 { margin: 0; font-size: 15px; overflow-wrap: anywhere }
+h4 { margin: 18px 0 8px }
+#panel p { margin: 8px 0 }
+.fields { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit,minmax(min(100%,170px),1fr)); margin: 14px 0 }
+label { display: block }
+textarea { display: block; border: 1px solid #ccd1df; width: 100%; border-radius: 8px; margin-top: 6px; padding: 10px; font: 13px/1.55 Consolas,monospace; color: #25334e; resize: vertical; min-height: 64px }
+.wide { grid-column: 1/-1 }
+.block { border: 1px solid var(--line); border-radius: 10px; padding: 14px; margin: 12px 0; background: #f8f9fd }
+.block .fields:last-child { margin-bottom: 0 }
+.tools,.tabs,.flow { display: flex; gap: 6px; align-items: center; flex-wrap: wrap }
+.tools button,.tabs button,#add-route { font-size: 13px; min-height: 32px; padding: 5px 10px; white-space: normal; overflow-wrap: anywhere }
+.tabs { margin: 12px 0; max-height: 150px; overflow: auto }
+.tabs button[aria-current] { border-color: #9182ff }
+.divider { margin-top: 20px; border-top: 1px solid var(--line); padding-top: 16px }
+.flow { margin: 8px 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere }
+.flow span { background: #eef0fb; padding: 6px 10px; border-radius: 7px; color: #36457d }
+.flow span:last-child { background: #d9f6ec; color: #086959 }
+dialog { width: min(840px,95vw); max-height: 92vh; padding: 24px; border: none; border-radius: 15px; color: inherit }
+dialog::backdrop { background: #10193580 }
+dialog p,dialog pre { margin: 15px 0; white-space: pre-wrap }
+#source { max-height: 43vh }
+#notice { white-space: pre-wrap; max-height: 170px; overflow: auto }
+@media(max-width: 900px) {
+  #templates { grid-template-columns: repeat(2,minmax(0,1fr)) }
+  .layout { grid-template-columns: 1fr }
+  #routes { max-height: 200px }
+  .toolbox select { margin-left: 0 }
+}
+@media(max-width: 600px) {
+  #templates { grid-template-columns: 1fr }
+  header { gap: 7px }
+  header strong { font-size: 15px; padding-left: 12px; margin-left: 0 }
+  header button { font-size: 12px; padding: 7px }
+  .intro { margin-top: 25px }
+}
+
+input[type=checkbox] { width: 22px; accent-color: var(--purple) }
+#panel>label textarea { min-height: 340px }
+
+@media(min-width: 901px) {
+  header { position: sticky; top: 0; z-index: 1 }
+  .rail { position: sticky; top: 98px; max-height: calc(100vh - 118px); overflow: auto }
+  input,select,textarea,button { scroll-margin-top: 100px }
+}
+#workspace { overflow-wrap: anywhere }
+#panel .block button { max-width: 100% }

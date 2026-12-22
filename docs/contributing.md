@@ -22,11 +22,11 @@ cargo build --locked --release
 [CI](../.github/workflows/ci.yml) uses GitHub Actions on pull requests and pushes to main with read-only repository access. Run formatting and Clippy on Linux, and the test suite including the reporting example on Linux and Windows. Build the release binary on both platforms. The normal Rust suite uses ephemeral ports and works without Docker. The Linux job also runs the following Docker release checks from the repository root.
 
 ```sh
-docker build --tag bis:0.5.0 .
+docker build --tag bis:0.6.0 .
 cargo test --locked --test http docker::image_contract -- --ignored --exact
 ```
 
-Confirm one Docker test ran and passed. It launches temporary read-only containers on dynamically assigned host loopback ports. It verifies the default static scenario, managed lifecycle, timed reporting workflow, imported scenario, strict request validation, opt-in dashboard inspection, mounted example and invalid startup, then removes the containers. The test uses a local engine and local image. Review both base image digests for updates at release time. Keep the image tag aligned with Cargo.toml, CI and the README. Registry publication is separate.
+Confirm one Docker test ran and passed. It launches temporary read-only containers on dynamically assigned host loopback ports. It verifies the default static scenario, managed lifecycle, timed reporting workflow, imported scenario, strict request validation, opt-in dashboard inspection, designer validation and templates, mounted example and invalid startup, then removes the containers. The test uses a local engine and local image. Review both base image digests for updates at release time. Keep the image tag aligned with Cargo.toml, CI and the README. Registry publication is separate.
 
 ## Release procedure
 
@@ -38,7 +38,7 @@ Confirm one Docker test ran and passed. It launches temporary read-only containe
 
 ### Distribution checks
 
-[CI](../.github/workflows/ci.yml) packages each optimized x86-64 executable with the tracked examples, revision, README and license. [The packager](../scripts/package.py) unpacks it and runs the [browser test](../tests/dashboard.cjs) on Windows Edge and Linux Chrome. To reproduce, use Python 3.11+, Node 22+, the installed browser, a clean checkout and a release build. Run `npm install --prefix local/browser --ignore-scripts --no-audit --no-fund playwright-core@1.66.1`, set `NODE_PATH` to the absolute path of `local/browser/node_modules`, then run `python scripts/package.py`. These tools are only for verification and packaging.
+[CI](../.github/workflows/ci.yml) packages each optimized x86-64 executable with the tracked examples, revision, README and license. [The packager](../scripts/package.py) unpacks it and runs the [dashboard](../tests/dashboard.cjs) and [designer replay](../tests/designer.cjs) browser tests on Windows Edge and Linux Chrome. To reproduce, use Python 3.11+, Node 22+, the installed browser, a clean checkout and a release build. Run `npm install --prefix local/browser --ignore-scripts --no-audit --no-fund playwright-core@1.66.1`, set `NODE_PATH` to the absolute path of `local/browser/node_modules`, then run `python scripts/package.py`. These tools are only for verification and packaging.
 
 Use the successful **main** run at the verified SHA. Download its two artifacts, unwrap the outer Actions ZIPs, compare the enclosed REVISION with the tagged commit and generate SHA256SUMS for the Windows ZIP and Linux tarball. Attach both inner archives and SHA256SUMS to the draft release. Verify downloaded hashes and publish with the reviewed notes.
 

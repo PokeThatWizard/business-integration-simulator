@@ -146,7 +146,7 @@ Do not weaken an existing test solely to make a new implementation pass. If expe
 
 ## 8. Progressive rollout and release checks
 
-The [release plan](PROJECT_SPEC.md#7-incremental-release-plan) defines product scope. The checks below apply as each capability enters its milestone. Rows from v0.6 onward describe planned verification.
+The [release plan](PROJECT_SPEC.md#7-incremental-release-plan) defines product scope. The checks below apply as each capability enters its milestone. Rows from v0.7 onward describe planned verification.
 
 | Milestone | Verification focus |
 |---|---|
@@ -155,7 +155,7 @@ The [release plan](PROJECT_SPEC.md#7-incremental-release-plan) defines product s
 | v0.3 | Replay four seeds of 2,048 operations against the [queue and sorted reference model](src/workflow.rs). Retain [reset and delivery fault tests](src/instances.rs) and [HTTP workflow tests](tests/support/workflow.rs) for clock boundaries, receipt outcomes, delayed input and real loopback callbacks. Use virtual time for exact order assertions. |
 | v0.4 | Verify [deterministic import and refusal to overwrite](tests/openapi.rs). Run the same [request contract checks](tests/support/contract.rs) with real managed behavior. Check advisory responses and redaction, strict rejection before simulation actions, independent edits, bounded validation and Docker parity. |
 | v0.5 | Compare [browser and API actions](tests/dashboard.cjs) on the same reporting scenario. Check [isolation, warnings and reset during inspection](tests/support/dashboard.rs). Run the walkthrough from the downloadable binaries and registry image on their supported platforms. Verify artifact identity against the release revision. |
-| v0.6 | Load, edit, export and reload scenarios through the production loader. Replay identical inputs and compare rule selection, responses and event order. Check that editing a template copy leaves the original intact and that unsupported fields cannot disappear silently. |
+| v0.6 | Exercise [visual editing and downloads](tests/designer.cjs) on packaged binaries. [Reload and replay](tests/support/designer.rs) identical inputs and compare rule selection, responses and event order. Check that editing a template copy leaves the original intact and that unsupported fields cannot disappear silently. |
 | v0.7 | Restart with pending work and compare restored state against the documented recovery policy. Exercise reset, deletion, failed writes and isolated catalog entries. Check retention boundaries, export order and redaction. Repeat the in-memory suite. |
 | v0.8 | Generate overlapping path matches and verify precedence. Inject delays and transport failures under controlled conditions. Check response validation and both passing and failing interaction assertions, including missing or duplicate polls. |
 | v0.9 | Test allowed and denied operations across users and instances. Keep mock authentication separate from management access. Exercise resource limits, HTTPS destination restrictions, retry exhaustion and cancellation on reset or deletion. |
