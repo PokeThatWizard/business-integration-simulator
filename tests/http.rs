@@ -33,6 +33,9 @@ mod designer;
 #[path = "support/workspace.rs"]
 mod workspace;
 
+#[path = "support/resilience.rs"]
+mod resilience;
+
 struct Server(Child, SocketAddr);
 
 impl Drop for Server {

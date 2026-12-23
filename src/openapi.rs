@@ -1,6 +1,6 @@
-//! OpenAPI import and request contracts share the same operation compiler.
+//! OpenAPI import and HTTP contracts share the same operation compiler.
 use crate::{
-    config::{check_name, parse, valid_path},
+    config::{check_name, parse},
     engine::Conditions,
     schema::{Compiler, Findings, Object, Schema, boolean, identifier, object, string, supported},
 };
@@ -12,8 +12,15 @@ pub(crate) struct Contract {
     pub strict: bool,
 }
 
+enum ResponseBody {
+    Empty,
+    Json(Option<Schema>),
+}
+
 struct Operation {
     path: String,
+    raw_path: String,
+    responses: BTreeMap<String, ResponseBody>,
     method: String,
     parameters: Vec<Parameter>,
     body: Option<Body>,
@@ -40,30 +47,23 @@ enum Location {
     Header,
 }
 
-fn route_path(raw: &str) -> Result<(String, Option<&str>), String> {
-    if raw.len() > 512 {
-        return Err("path exceeds 512 bytes".into());
-    }
-    if valid_path(raw) {
-        return Ok((raw.into(), None));
-    }
-    if let Some((base, last)) = raw.rsplit_once('/')
-        && let Some(name) = last.strip_prefix('{').and_then(|s| s.strip_suffix('}'))
-        && (base.is_empty() || (base != "/" && valid_path(base)))
-    {
-        identifier(name)?;
-        return Ok((format!("{base}/{{id}}"), Some(name)));
-    }
-    Err(format!(
-        "unsupported path {raw:?}, use one final path variable at most"
-    ))
+fn route_path(raw: &str) -> Result<(String, Vec<&str>), String> {
+    let names =
+        crate::config::parameters(raw, true).map_err(|e| format!("unsupported path: {e}"))?;
+    // Preserve the v0.4 importer spelling for a single trailing parameter.
+    let path = if names.len() == 1 && raw.ends_with('}') {
+        format!("{}{{id}}", raw.split_once('{').ok_or("invalid path")?.0)
+    } else {
+        raw.to_owned()
+    };
+    Ok((path, names))
 }
 
 fn parameters<'a>(
     compiler: &mut Compiler<'a>,
     item: &'a Object,
     op: &'a Object,
-    capture: Option<&str>,
+    capture: &[&str],
 ) -> Result<Vec<Parameter>, String> {
     let mut params = BTreeMap::new();
     for level in [item, op] {
@@ -91,7 +91,7 @@ fn parameters<'a>(
             let required = boolean(fields, "required", false)?;
             let location = match string(fields, "in")? {
                 "path" => {
-                    if Some(name.as_str()) != capture || !required {
+                    if !capture.contains(&name.as_str()) || !required {
                         return Err("path parameter must match the template and be required".into());
                     }
                     Location::Path
@@ -126,7 +126,12 @@ fn parameters<'a>(
             );
         }
     }
-    if capture.is_some() && !params.values().any(|p| p.location == Location::Path) {
+    if params
+        .values()
+        .filter(|p| p.location == Location::Path)
+        .count()
+        != capture.len()
+    {
         return Err("missing required path parameter".into());
     }
     if params.len() > 64 {
@@ -227,7 +232,7 @@ fn response_example<'a>(compiler: &mut Compiler<'a>, raw: &'a Value) -> Result<V
 }
 
 impl Contract {
-    pub fn compile(root: &Value, strict: bool) -> Result<Self, String> {
+    pub fn compile(root: &Value, strict: bool, validate_responses: bool) -> Result<Self, String> {
         let fields = object(root)?;
         let version = string(fields, "openapi")?;
         let Some((line, patch)) = version.rsplit_once('.') else {
@@ -254,7 +259,18 @@ impl Contract {
                 continue;
             }
             let (path, capture) = route_path(raw)?;
-            if !templates.insert(path.clone()) {
+            if !templates.insert(
+                path.split('/')
+                    .map(|s| {
+                        if crate::engine::parameter(s).is_some() {
+                            "{}"
+                        } else {
+                            s
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join("/"),
+            ) {
                 return Err(format!("ambiguous path {raw}"));
             }
             let item = object(path_item)?;
@@ -269,7 +285,8 @@ impl Contract {
                     return Err("contract exceeds 128 operations".into());
                 }
                 if operations.iter().any(|o| {
-                    o.method.eq_ignore_ascii_case(method) && crate::engine::overlap(&o.path, &path)
+                    o.method.eq_ignore_ascii_case(method)
+                        && crate::engine::ambiguous(&o.path, &path)
                 }) {
                     return Err(format!("{method} {raw}: ambiguous path"));
                 }
@@ -302,7 +319,7 @@ impl Contract {
                         rule = id.into();
                     }
                 }
-                let parameters = parameters(&mut compiler, item, op, capture)
+                let parameters = parameters(&mut compiler, item, op, &capture)
                     .map_err(|e| format!("{label} parameters: {e}"))?;
                 let body = op
                     .get("requestBody")
@@ -315,7 +332,32 @@ impl Contract {
                         .ok_or_else(|| format!("{label} requires responses"))?,
                 )
                 .map_err(|e| format!("{label} responses: {e}"))?;
+                let mut responses = BTreeMap::new();
+                if validate_responses {
+                    for (status, raw_response) in object(&op["responses"])? {
+                        if status.starts_with("x-") {
+                            continue;
+                        }
+                        let response = compiler.resolve(raw_response, "responses")?;
+                        let schema = if let Some(content) = response.get("content") {
+                            let media = object(content)?
+                                .get("application/json")
+                                .ok_or("response validation requires application/json")?;
+                            ResponseBody::Json(
+                                object(media)?
+                                    .get("schema")
+                                    .map(|v| compiler.compile(v, 1))
+                                    .transpose()?,
+                            )
+                        } else {
+                            ResponseBody::Empty
+                        };
+                        responses.insert(status.clone(), schema);
+                    }
+                }
                 operations.push(Operation {
+                    responses,
+                    raw_path: raw.to_owned(),
                     path: path.clone(),
                     method: method.to_ascii_uppercase(),
                     parameters,
@@ -331,13 +373,55 @@ impl Contract {
         Ok(Self { operations, strict })
     }
 
-    pub fn check(&self, request: Request<'_>) -> Findings {
+    pub fn check_response(
+        &self,
+        method: &str,
+        pattern: &str,
+        reply: &crate::engine::Reply,
+    ) -> Findings {
+        use crate::engine::Fault;
         let mut out = Findings::default();
         let Some(op) = self
             .operations
             .iter()
-            .find(|o| o.method == request.method && o.path == request.pattern)
+            .find(|op| op.method == method && crate::engine::same_shape(&op.path, pattern))
         else {
+            return out;
+        };
+        if op.responses.is_empty() || matches!(reply.fault, Some(Fault::Disconnect)) {
+            return out;
+        }
+        let Some(body) = op
+            .responses
+            .get(&reply.status.to_string())
+            .or_else(|| op.responses.get("default"))
+        else {
+            out.add("response.status", "undocumented_status");
+            return out;
+        };
+        if matches!(reply.fault, Some(Fault::MalformedJson)) {
+            out.add("response.body", "invalid_json");
+            return out;
+        }
+        match (body, &reply.json) {
+            (ResponseBody::Empty, Some(_)) => out.add("response.body", "unexpected_body"),
+            (ResponseBody::Json(_), None) => out.add("response.body", "required"),
+            (ResponseBody::Json(Some(schema)), Some(bytes)) => {
+                match serde_json::from_slice(bytes) {
+                    Ok(value) => schema.check(&value, "response.body", &mut out),
+                    Err(_) => out.add("response.body", "invalid_json"),
+                }
+            }
+            _ => {}
+        }
+        out
+    }
+
+    pub fn check(&self, request: Request<'_>) -> Findings {
+        let mut out = Findings::default();
+        let Some(op) = self.operations.iter().find(|o| {
+            o.method == request.method && crate::engine::same_shape(&o.path, request.pattern)
+        }) else {
             out.add("route", "undocumented_operation");
             return out;
         };
@@ -345,7 +429,16 @@ impl Contract {
         for param in &op.parameters {
             let name = &param.name;
             let (location, value, duplicate) = match param.location {
-                Location::Path => ("path", request.key, false),
+                Location::Path => {
+                    let mapped = op
+                        .raw_path
+                        .split('/')
+                        .zip(request.pattern.split('/'))
+                        .find(|(part, _)| crate::engine::parameter(part) == Some(name.as_str()))
+                        .and_then(|(_, part)| crate::engine::parameter(part))
+                        .and_then(|key| fields.path.get(key));
+                    ("path", mapped.map(String::as_str), false)
+                }
                 Location::Header => (
                     "header",
                     fields.headers.get(name).map(String::as_str),
@@ -395,7 +488,6 @@ impl Contract {
 pub(crate) struct Request<'a> {
     pub method: &'a str,
     pub pattern: &'a str,
-    pub key: Option<&'a str>,
     pub fields: &'a Conditions,
     pub has_body: bool,
     pub invalid_headers: &'a BTreeSet<String>,
@@ -405,7 +497,7 @@ pub(crate) struct Request<'a> {
 /// Build a self-contained, editable managed scenario. The CLI owns file creation.
 pub fn import_openapi(text: &str) -> Result<String, String> {
     let source = parse(text)?;
-    let contract = Contract::compile(&source, false)?;
+    let contract = Contract::compile(&source, false, false)?;
     let routes: Vec<_> = contract
         .operations
         .into_iter()
@@ -425,5 +517,20 @@ pub fn import_openapi(text: &str) -> Result<String, String> {
     buffer.truncate(size);
     let output = String::from_utf8(buffer).map_err(|e| e.to_string())?;
     crate::load(&output).map_err(|e| format!("generated scenario: {e}"))?;
+    Ok(output)
+}
+
+/// Replace just the embedded snapshot. Validate the output before creating a file.
+pub fn update_openapi(text: &str, contract: &str) -> Result<String, String> {
+    let mut definition = parse(text)?;
+    definition
+        .as_object_mut()
+        .ok_or("scenario must be a mapping")?
+        .insert("contract".into(), parse(contract)?);
+    let output = serde_json::to_string(&definition).map_err(|e| e.to_string())?;
+    if parse(&output)? != definition {
+        return Err("contract refresh would change values".into());
+    }
+    crate::load(&output)?;
     Ok(output)
 }

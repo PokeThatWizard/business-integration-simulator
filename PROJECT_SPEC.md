@@ -1,11 +1,11 @@
 # Business Integration Simulator — Project Specification
 
 **Planning baseline:** 2026-12-19  
-**Status:** [v0.7.0](docs/releases/v0.7.0.md) adds [local workspaces](docs/workspace.md) with optional SQLite persistence, a revisioned scenario catalog and redacted history exports. It supports local OpenAPI import and request validation alongside timed workflows, isolated instances and static responses. Later milestones remain planned.
+**Status:** [v0.8.0](docs/releases/v0.8.0.md) adds [HTTP verification](docs/verification.md), named path parameters, response faults and optional OpenAPI response checks to [local workspaces](docs/workspace.md). It supports local OpenAPI import and request validation alongside timed workflows, isolated instances and static responses. Later milestones remain planned.
 
 **Project identity:** Independent Rust open-source simulator. ETRM is the initial reference domain, not a dependency of the engine.
 
-The [v0.7 design and acceptance plan](docs/v0.7-design.md) records the agreed scope and the verification cases. The [configuration reference](docs/configuration.md) defines supported matching semantics. The [contribution workflow](docs/contributing.md) describes the repository and release process.
+The [v0.8 design and acceptance plan](docs/v0.8-design.md) records the agreed scope and the verification cases. The [configuration reference](docs/configuration.md) defines supported matching semantics. The [contribution workflow](docs/contributing.md) describes the repository and release process.
 
 ## 1. Purpose
 
@@ -47,7 +47,7 @@ The primary user may be a developer, QA engineer or business analyst. The first 
 ### Boundaries
 
 - The simulator provides the external behavior needed by a test. It is not expected to reproduce every feature or business rule of a real third-party application.
-- Verification of internal integrator state and business outcomes belongs to the test harness or the tester. The simulator will expose evidence about what it received and did; assertions against those interactions can be added as a testing capability.
+- Verification of internal integrator state and business outcomes belongs to the test harness or the tester. The simulator verifies ordered HTTP interactions against the retained evidence.
 - The engine must remain domain-independent; ETRM entities and regulatory reporting rules belong in example configurations.
 - Authentication scenarios may be composed from general endpoint, header and state capabilities. Dedicated authentication helpers are deferred.
 - Live third-party proxying, proprietary integration templates and a complete general-purpose application runtime are outside the initial scope.
@@ -136,6 +136,7 @@ Schemas 2 and 3 implement the [management API](docs/management-api.md) and insta
 | Management | `DELETE /admin/v1/instances/{id}` — delete an instance. |
 | Management | `GET /admin/v1/instances/{id}/snapshot` — inspect stored records, permitted events and history with `--dashboard`. |
 | Management | `GET /admin/v1/instances/{id}/interactions` — inspect history. |
+| Management | `POST /admin/v1/instances/{id}/verify` — check the observed HTTP sequence. |
 | Management | `POST /admin/v1/instances/{id}/controls` — advance virtual time or trigger a configured event. |
 | Simulation | `/instances/{id}/<configured-path>` — dispatch an integration request. |
 
@@ -153,10 +154,10 @@ The central model is event-driven: **trigger → conditions → ordered actions*
 
 Execution principles:
 
-- Match relevant routes and evaluate rules in descending explicit priority; equal priorities use declaration order (first match wins).
+- Prefer the matching route with the fewest variables. Reject equally specific overlapping routes per method. Evaluate rules in descending priority and use declaration order on ties.
 - Provide configurable fallback behavior when no rule matches. By default an unhandled request should fail clearly and be recorded, rather than silently produce a successful response.
 - Run an action sequence in a defined order. Record the matched rule and outcome.
-- Validate configurations before creation. Invalid syntax, missing references and incompatible actions are errors. Detectable overlaps and conflicts are warnings; arbitrary expressions or scripts may make complete conflict detection impossible.
+- Validate configurations before creation. Invalid syntax, missing references and incompatible actions are errors. Detectable rule overlaps and conflicts are warnings; arbitrary expressions or scripts may make complete conflict detection impossible.
 - Treat user-defined data as generic values, not built-in trade or reporting types.
 
 The engine should expose a small set of typed actions and conditions, with an extension boundary. Complex expressions and scripts should be considered only after representative configurations show where the declarative model falls short.
@@ -183,7 +184,7 @@ Within an instance the commit lock defines execution order. Each request's write
 
 Virtual time controls the simulator, not the integrator's own polling interval. The test environment must configure or otherwise control that separately if necessary.
 
-Failure behaviors include HTTP errors, delayed responses, absent receipts, duplicates, malformed payloads where intentionally configured, and temporary outages. Transport-level failures and advanced scheduling semantics should be introduced incrementally.
+Failure behaviors include HTTP errors, delayed responses, absent receipts, duplicates, malformed payloads where intentionally configured, and temporary outages. [Response faults](docs/configuration.md#response-faults) include bounded delays, deliberately invalid JSON and interrupted HTTP replies. Effects follow a successful commit. Network timing remains external.
 
 ### 5.5 Storage and observability
 
@@ -195,11 +196,11 @@ History should include a correlation identifier, timestamp, instance and reset g
 
 [OpenAPI import](docs/openapi.md) accepts a bounded subset of 3.0.x and 3.1.x in local YAML or JSON. It creates a new, editable schema 2 document with an embedded contract and separate response rules derived from operations and examples. Keep custom behavior independent of contract updates. An explicit external contract can replace the snapshot for a run without changing either file.
 
-Schemas 2 and 3 support optional request checks on configured routes. By default, violations enter interaction history as redacted warnings and simulated behavior continues. Strict mode returns 422 before selecting a rule or advancing request counters. Existing input limits and routing errors still apply. Response validation, authentication enforcement and full specification linting remain outside v0.4.
+Schemas 2 and 3 support optional request checks on configured routes. By default, violations enter interaction history as redacted warnings and simulated behavior continues. Strict mode returns 422 before selecting a rule or advancing request counters. Existing input limits and routing errors still apply. Enable advisory response validation per scenario and refresh the embedded contract into a new file without regenerating rules. Authentication enforcement and full specification linting remain outside v0.8.
 
 ### 5.7 Deployment and extensions
 
-v0.7 offers [Windows and Linux x86-64 archives](README.md#download-a-binary), an [optional embedded dashboard](docs/management-api.md#dashboard-inspection) and a Linux container image for local and CI use. Both execute the same validated scenario. The Docker image includes static, stateful, timed and imported synthetic scenarios and accepts a read-only configuration mount. The image supports a writable named volume with a read-only root filesystem. The simulator targets local development, disposable CI runs and eventually shared environments.
+v0.8 offers [Windows and Linux x86-64 archives](README.md#download-a-binary), an [optional embedded dashboard](docs/management-api.md#dashboard-inspection) and a Linux container image for local and CI use. Both execute the same validated scenario. The Docker image includes static, stateful, timed and imported synthetic scenarios and accepts a read-only configuration mount. The image supports a writable named volume with a read-only root filesystem. The simulator targets local development, disposable CI runs and eventually shared environments.
 
 For shared deployment, management access, instance authorization, resource limits and log retention require explicit decisions. Configured mock authentication is different from protecting the management API itself.
 
@@ -225,7 +226,7 @@ The [runnable reporting workflow](examples/reporting-workflow.yaml) replaces the
 
 ### Released milestones
 
-The current release is [v0.7.0](docs/releases/v0.7.0.md). The Cargo package is `business-integration-simulator` and the executable is `bis`. The [Docker build](README.md#docker) and [reporting workflow](README.md#try-a-reporting-workflow) are available today.
+The current release is [v0.8.0](docs/releases/v0.8.0.md). The Cargo package is `business-integration-simulator` and the executable is `bis`. The [Docker build](README.md#docker) and [reporting workflow](README.md#try-a-reporting-workflow) are available today.
 
 | Version | Deliverable | Acceptance criteria |
 |---|---|---|
@@ -236,6 +237,7 @@ The current release is [v0.7.0](docs/releases/v0.7.0.md). The Cargo package is `
 | v0.5 | Management dashboard, precompiled binaries and Docker registry publication | A tester can start the simulator from a downloaded binary or published image without compiling Rust. Through the management API, the dashboard can create, inspect, reset and delete instances, display state, history and contract warnings, advance virtual time and trigger permitted events. The headless API remains usable. |
 | v0.6 | Visual scenario editor, workflow designer and reusable templates | A tester can start from a template or file, edit endpoints, rules and scheduled events, validate and export the result, then run it with `bis`. Supported behavior survives the round trip. The editor flags unsupported fields and prevents silent data loss. |
 | v0.7 | Optional persistence, scenario catalog, history export and configurable retention | One process can host multiple scenario definitions. A tester can select one per instance, restore persisted state after restart and export retained, redacted interactions for one instance. In-memory runs remain available. |
+| v0.8 | Advanced matching, failure simulation, broader OpenAPI support and interaction assertions | A tester can match multiple path parameters, reproduce delayed responses and transport failures, check responses against an imported contract and assert the sequence of submissions and polls. Mismatches identify the failed expectation. |
 
 ### Planned milestones
 
@@ -243,7 +245,6 @@ These are planning targets. Confirm scope and resolve the [open decisions](#9-de
 
 | Target | Deliverable | Acceptance criteria |
 |---|---|---|
-| v0.8 | Advanced matching, failure simulation, broader OpenAPI support and interaction assertions | A tester can match multiple path parameters, reproduce delayed responses and transport failures, check responses against an imported contract and assert the sequence of submissions and polls. Mismatches identify the failed expectation. |
 | v0.9 | Authentication, authorization, shared deployment and advanced webhooks | Shared deployments restrict management and instance access and enforce resource limits. A tester can simulate authentication flows independently of administrator access. Approved HTTPS destinations support bounded retries that respect reset and deletion. |
 | v1.0 | Stable public contracts, hardening, performance verification and release automation | Publish compatibility and migration guidance for configuration, CLI and management APIs. Verify the reporting workload against documented performance and resource budgets. Automate packaging, verification and authorized publication from the tested revision. |
 | Post-v1.0 | Messaging adapters, scripting, custom extensions and additional protocols | Scope each addition against a concrete integration case. Demonstrate that it preserves instance isolation, deterministic replay and bounded effects before adoption. |
@@ -327,11 +328,10 @@ The [development tooling review](docs/contributing.md#development-tools) covers 
 
 | Target | Decisions to resolve |
 |---|---|
-| v0.8 | Matching precedence, supported faults, OpenAPI coverage and update tooling, response validation policy and assertion syntax. |
 | v0.9 | Access model, mock authentication helpers, shared resource limits, permitted webhook destinations and retry policy. |
 | v1.0 | Compatibility guarantees, benchmark workloads and budgets, release automation and approval boundaries. |
 | Post-v1.0 | Protocol priorities, extension interface, scripting runtime and execution limits. |
 
 ## 10. Next step
 
-Use the [v0.7 acceptance cases](docs/v0.7-design.md#acceptance-checks) as regressions for v0.8. Define matching precedence, fault behavior, OpenAPI coverage and assertion semantics before extending the engine.
+Use the [v0.8 acceptance cases](docs/v0.8-design.md#acceptance-checks) as regressions for v0.9. Define the access model, shared resource limits and webhook delivery policy before enabling shared deployments.

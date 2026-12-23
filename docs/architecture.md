@@ -58,7 +58,7 @@ The [snapshot](management-api.md#dashboard-inspection) captures immutable handle
 
 ## Scenario authoring
 
-The [designer](designer.md) edits the uncompiled definition in a browser tab. Selecting a built-in template reads one of six embedded files. No server-side file access, persistence or runtime replacement is needed. A second process can run the export without touching existing instances. Dashboard opt-in keeps all designer routes outside schema 1 and headless dispatch.
+The [designer](designer.md) edits the uncompiled definition in a browser tab. Selecting a built-in template reads one of seven embedded files. No server-side file access, persistence or runtime replacement is needed. A second process can run the export without touching existing instances. Dashboard opt-in keeps all designer routes outside schema 1 and headless dispatch.
 
 The [document adapter](../src/designer.rs) checks the source tree against the normalized export and loads the download through the production validator. The HTTP adapter runs validation in a blocking task with two permits per server. The worker owns its permit through completion, including client disconnects. The [browser](../src/designer.js) keeps number tokens and edited JSON fragments intact for that check. The model preserves declaration order even when execution would sort rules by priority. The [acceptance plan](v0.6-design.md) describes the trade-offs.
 
@@ -69,3 +69,11 @@ The [catalog](../src/catalog.rs) keeps the latest definition for each name. A sa
 The [SQLite adapter](../src/storage.rs) owns one exclusively locked connection and a versioned schema. It serializes commits across instances. Each saved instance includes its bounded records as JSON strings, workflow queue and counters, generation and retained entries. The startup identity uses the exact input text and contract settings. Recovery revalidates definitions and checks state bounds before workers resume. See the [recovery contract](workspace.md#storage-and-recovery).
 
 The [instance boundary](../src/instances.rs) keeps a rollback copy in persistent mode. A request, event, reset, prune or clock change updates the snapshot before acknowledging success. Reserved channel slots release outbound notifications only after commit. A failed checkpoint restores the previous data, generation, sequence and history. Creation and catalog saves commit their allocator changes in the same transaction. SQLite never calls back into runtime locks. Synchronous disk latency and snapshot copying can delay other requests. The [acceptance plan](v0.7-design.md) targets a bounded local workspace.
+
+## Route precedence, response effects and assertions
+
+The loader rejects equal-specificity overlaps per method. A stable sort by number of variables puts literals first while retaining original indexes for workflow counters. Both the [engine](../src/engine.rs) and [contract adapter](../src/openapi.rs) use whole segments. Contract binding uses position so that imported trailing variables still work with the earlier `{id}` spelling.
+
+The HTTP adapter reserves bounded delay capacity before rule selection. The engine returns a reply description. Advisory response checks run on expanded bytes inside the existing commit boundary, adding diagnostics to the same entry. Delivery happens after storage succeeds and the lock is released. An error-producing HTTP body simulates an incomplete transfer. Delay uses real elapsed time. The committed observation survives client cancellation.
+
+The [verifier](../src/verification.rs) checks the sequence span against the number of retained entries before excluding internal activity. With unique increasing sequences, equality proves that no entry in the requested suffix is missing. This prevents a duplicate submission disappearing behind eviction and producing a false pass. Checking a plan does not advance clocks or consume attempts. See the [v0.8 design](v0.8-design.md).

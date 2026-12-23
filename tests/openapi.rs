@@ -109,7 +109,7 @@ fn rejects_broken_or_unsupported_contracts_before_writing() {
         ),
         (
             "/reports/{reference}",
-            "/reports/{reference}/status",
+            "/reports/{reference}/status/{reference}",
             "unsupported path",
         ),
         ("enum: [brief, full]", "enum: []", "enum"),
@@ -121,11 +121,8 @@ fn rejects_broken_or_unsupported_contracts_before_writing() {
         assert!(err.contains(cause), "{to}: {err}");
     }
     let overlap=SPEC.replace("components:", "  /reports/latest:\n    get:\n      responses: { '200': { description: ok } }\ncomponents:");
-    assert!(
-        import_openapi(&overlap)
-            .unwrap_err()
-            .contains("ambiguous path")
-    );
+    // v0.8 allows a literal to specialize an overlapping template.
+    import_openapi(&overlap).unwrap();
     let missing = std::env::temp_dir().join(format!("bis-broken-{}.json", std::process::id()));
     assert!(!missing.exists());
     let out = Command::new(env!("CARGO_BIN_EXE_bis"))
@@ -203,4 +200,62 @@ fn contract_flags_fail_before_binding_when_history_or_source_is_missing() {
         .unwrap();
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("--strict requires"));
+}
+
+#[test]
+fn refresh_keeps_edited_actions_and_checks_the_new_contract_before_writing() {
+    let output = std::env::temp_dir().join(format!("bis-refresh-{}.json", std::process::id()));
+    let refresh = |contract: &str| {
+        Command::new(env!("CARGO_BIN_EXE_bis"))
+            .args([
+                "--config",
+                "examples/reporting-workflow.yaml",
+                "--update-openapi",
+                contract,
+                "--output",
+            ])
+            .arg(&output)
+            .output()
+            .unwrap()
+    };
+    assert!(!refresh("examples/verify.json").status.success());
+    assert!(!output.exists());
+    let result = refresh("examples/reporting.openapi.yaml");
+    assert!(result.status.success(), "{:?}", result.stderr);
+    let text = std::fs::read_to_string(&output).unwrap();
+    load(&text).unwrap();
+    let doc: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(doc["routes"][0]["rules"][1]["name"], "hold");
+    assert_eq!(
+        doc["routes"][0]["rules"][1]["actions"][2]["schedule"]["after_ms"],
+        5000
+    );
+    assert_eq!(doc["contract"]["openapi"], "3.0.4");
+    assert!(!refresh("examples/reporting.openapi.yaml").status.success());
+    assert_eq!(std::fs::read_to_string(&output).unwrap(), text);
+    std::fs::remove_file(output).unwrap();
+}
+
+#[test]
+fn multiple_path_parameters_and_response_schema_validation_are_opt_in() {
+    let source=SPEC.replace("/reports/{reference}","/institutions/{org}/reports/{reference}/status")
+        .replace("- name: reference","- {name: org, in: path, required: true, schema: {type: string}}\n      - name: reference");
+    let result = import_openapi(&source).unwrap();
+    let mut doc: Value = serde_json::from_str(&result).unwrap();
+    assert_eq!(
+        doc["routes"][0]["path"],
+        "/institutions/{org}/reports/{reference}/status"
+    );
+    let missing = source.replace("name: org", "name: other");
+    assert!(import_openapi(&missing).is_err());
+    doc["contract"]["paths"]["/reports"]["post"]["responses"]["201"]["content"]["application/json"]
+        ["schema"] = json!({"type":"unsupported"});
+    load(&doc.to_string()).unwrap();
+    doc["validate_responses"] = json!(true);
+    assert!(
+        load(&doc.to_string())
+            .err()
+            .unwrap()
+            .contains("unsupported schema")
+    );
 }

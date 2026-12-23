@@ -1,0 +1,85 @@
+schema_version: 3
+name: receipt-retries
+validate_responses: true
+initial_data: { reports: {} }
+workflow:
+  clock: virtual
+  events:
+    accept:
+      collection: reports
+      set: { technical: ACCEPTED }
+routes:
+  - method: POST
+    path: /reports
+    rules:
+      - name: lost-ack
+        priority: 10
+        when: { request_number: 1 }
+        actions:
+          - store: { collection: reports, key: "1", value: { technical: PENDING } }
+          - schedule: { event: accept, key: "1", after_ms: 5000 }
+          - respond: { status: 201, fault: disconnect }
+      - name: retry
+        actions:
+          - respond: { status: 201, delay_ms: 100, json: { reference: "1" } }
+  - method: GET
+    path: /institutions/{institution}/reports/{reference}
+    rules:
+      - name: outage
+        priority: 20
+        when: { request_number: 1 }
+        actions:
+          - respond: { status: 503 }
+      - name: broken-receipt
+        priority: 10
+        when: { request_number: 2 }
+        actions:
+          - respond: { status: 200, fault: malformed_json }
+      - name: poll
+        when: { path: { institution: ACME } }
+        actions:
+          - retrieve: { collection: reports, key: "${request.path.reference}", as: receipt }
+          - respond:
+              status: 200
+              json:
+                institution: "${request.path.institution}"
+                reference: "${request.path.reference}"
+                report: "${vars.receipt}"
+contract:
+  openapi: 3.0.4
+  info: { title: Synthetic receipt retries, version: "1" }
+  paths:
+    /reports:
+      post:
+        responses:
+          "201":
+            description: Accepted report
+            content:
+              application/json:
+                schema:
+                  type: object
+                  required: [reference]
+                  properties:
+                    reference: { type: string }
+    /institutions/{institution}/reports/{reference}:
+      parameters:
+        - { name: institution, in: path, required: true, schema: { type: string } }
+        - { name: reference, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      get:
+        responses:
+          "503": { description: Temporary outage }
+          "200":
+            description: Receipt
+            content:
+              application/json:
+                schema:
+                  type: object
+                  required: [institution, reference, report]
+                  properties:
+                    institution: { type: string }
+                    reference: { type: string }
+                    report:
+                      type: object
+                      required: [technical]
+                      properties:
+                        technical: { type: string, enum: [PENDING, ACCEPTED] }

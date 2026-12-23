@@ -13,6 +13,7 @@ COPY --from=build /build/target/release/bis /usr/local/bin/bis
 COPY --from=build /build/reporting.openapi.yaml /etc/bis/reporting.openapi.yaml
 COPY --from=build /build/imported.json /etc/bis/imported.json
 COPY examples/reporting-workflow.yaml /etc/bis/workflow.yaml
+COPY examples/resilience.yaml /etc/bis/resilience.yaml
 COPY LICENSE /usr/share/doc/bis/LICENSE
 COPY examples/reporting.yaml /etc/bis/scenario.yaml
 COPY examples/reporting-stateful.yaml /etc/bis/stateful.yaml

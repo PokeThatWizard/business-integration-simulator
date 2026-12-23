@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.0](docs/releases/v0.8.0.md) — 2026-12-23
+
+- Added up to eight named path captures on managed routes. The most specific route wins regardless of declaration order. Formerly rejected literal overlaps can now load. Ambiguous ties still fail.
+- Added bounded response delays, disconnects, malformed JSON and a reusable [receipt retry example](examples/resilience.yaml) in the designer and Docker image.
+- Added opt-in advisory OpenAPI response checks and `--update-openapi` for refreshing a snapshot without regenerating rules.
+- Added [ordered HTTP assertions](docs/verification.md), dashboard plan downloads and explicit incomplete-history errors. Existing definitions and workspaces need no migration.
+
 ## [0.7.0](docs/releases/v0.7.0.md) — 2026-12-23
 
 - Added [local workspaces](docs/workspace.md) with optional SQLite recovery for records, counters, pending events, history and catalog revisions. Docker supports a named volume.

@@ -47,6 +47,8 @@ struct File {
     workflow: Option<crate::workflow::Definition>,
     #[serde(default, deserialize_with = "present")]
     contract: Option<Value>,
+    #[serde(default)]
+    validate_responses: bool,
 }
 
 #[derive(Deserialize)]
@@ -74,6 +76,8 @@ struct RuleDef {
 #[serde(deny_unknown_fields)]
 struct When {
     #[serde(default, deserialize_with = "present")]
+    path: Option<Fields>,
+    #[serde(default, deserialize_with = "present")]
     record: Option<crate::workflow::RecordMatch>,
     #[serde(default, deserialize_with = "present")]
     request_number: Option<u64>,
@@ -89,6 +93,10 @@ struct When {
 #[serde(deny_unknown_fields)]
 pub(crate) struct ResponseDef {
     pub status: u16,
+    #[serde(default)]
+    pub delay_ms: u32,
+    #[serde(default, deserialize_with = "present")]
+    pub fault: Option<crate::engine::Fault>,
     #[serde(default, deserialize_with = "present")]
     pub json: Option<Value>,
 }
@@ -116,8 +124,41 @@ pub(crate) fn valid_path(path: &str) -> bool {
         })
 }
 
+pub(crate) fn parameters(path: &str, managed: bool) -> Result<Vec<&str>, String> {
+    let error = || format!("invalid route path {path:?}");
+    if managed && path.len() > 512 {
+        return Err(error());
+    }
+    if valid_path(path) {
+        return Ok(vec![]);
+    }
+    if !managed {
+        return Err(error());
+    }
+    let mut names = Vec::new();
+    for part in path.strip_prefix('/').ok_or_else(error)?.split('/') {
+        if let Some(name) = crate::engine::parameter(part) {
+            crate::schema::identifier(name).map_err(|_| error())?;
+            if names.len() >= 8 || names.contains(&name) {
+                return Err(error());
+            }
+            names.push(name);
+        } else if part.is_empty() || !valid_path(&format!("/{part}")) {
+            return Err(error());
+        }
+    }
+    Ok(names)
+}
+
 impl When {
-    fn validate(self, seed: Option<&Records>, capture: bool) -> Result<Conditions, String> {
+    fn validate(self, seed: Option<&Records>, capture: &[&str]) -> Result<Conditions, String> {
+        if self.path.as_ref().is_some_and(|p| {
+            p.is_empty()
+                || p.iter()
+                    .any(|(k, v)| !capture.contains(&k.as_str()) || !crate::actions::valid_key(v))
+        }) {
+            return Err("invalid when.path name or value".into());
+        }
         if self.request_number.is_some() || self.record.is_some() {
             let seed = seed
                 .filter(|s| s.flow.is_some())
@@ -128,8 +169,12 @@ impl When {
             if let Some(record) = &self.record {
                 record.validate(seed, capture)?;
             }
-        } else if self.headers.is_none() && self.query.is_none() && self.json.is_none() {
-            return Err("when requires headers, query or json".into());
+        } else if self.path.is_none()
+            && self.headers.is_none()
+            && self.query.is_none()
+            && self.json.is_none()
+        {
+            return Err("when requires path, headers, query or json".into());
         }
         let mut headers = Fields::new();
         if let Some(fields) = self.headers {
@@ -158,6 +203,7 @@ impl When {
             return Err("query requires at least one entry and nonempty names".into());
         }
         Ok(Conditions {
+            path: self.path.unwrap_or_default(),
             record: self.record,
             request_number: self.request_number,
             headers,
@@ -175,7 +221,13 @@ impl ResponseDef {
                 self.status
             ));
         }
-        if self.json.is_some() && matches!(self.status, 204 | 205 | 304) {
+        if self.delay_ms > 30_000 {
+            return Err("delay_ms exceeds 30000".into());
+        }
+        if self.fault.is_some() && self.json.is_some() {
+            return Err("fault and json are mutually exclusive".into());
+        }
+        if (self.json.is_some() || self.fault.is_some()) && matches!(self.status, 204 | 205 | 304) {
             return Err(format!("status {} forbids a body", self.status));
         }
         Ok(())
@@ -190,13 +242,15 @@ impl ResponseDef {
             .map_err(|e| e.to_string())?;
         Ok(Reply {
             status: self.status,
+            delay_ms: self.delay_ms,
+            fault: self.fault,
             json,
         })
     }
 }
 
 impl RuleDef {
-    fn validate(self, initial: Option<&Records>, capture: bool) -> Result<Rule, String> {
+    fn validate(self, initial: Option<&Records>, capture: &[&str]) -> Result<Rule, String> {
         check_name(&self.name)?;
         let program = Program::compile(self.actions, initial, capture)?;
         let conditions = self
@@ -226,19 +280,7 @@ impl RouteDef {
         ) {
             return Err(format!("unsupported method {:?}", self.method));
         }
-        let prefix = self
-            .path
-            .strip_suffix("/{id}")
-            .filter(|_| initial.is_some());
-        let capture = prefix.is_some();
-        let valid = match prefix {
-            Some("") => true,
-            Some(base) => base != "/" && valid_path(base),
-            None => valid_path(&self.path),
-        };
-        if !valid || (initial.is_some() && self.path.len() > 512) {
-            return Err(format!("invalid route path {:?}", self.path));
-        }
+        let capture = parameters(&self.path, initial.is_some())?;
         if !(1..=MAX_ITEMS).contains(&self.rules.len()) {
             return Err(format!("rules requires 1–{MAX_ITEMS} entries"));
         }
@@ -249,7 +291,7 @@ impl RouteDef {
                 return Err(format!("rules[{i}] duplicate rule name {:?}", def.name));
             }
             let rule = def
-                .validate(initial, capture)
+                .validate(initial, &capture)
                 .map_err(|e| format!("rules[{i}].{e}"))?;
             rules.push(rule);
         }
@@ -387,6 +429,9 @@ pub fn load_with_contract(
         Some(text) => Some(parse(text).map_err(|e| format!("OpenAPI: {e}"))?),
         None => file.contract,
     };
+    if file.validate_responses && source.is_none() {
+        return Err("validate_responses requires an OpenAPI contract".into());
+    }
     if strict && source.is_none() {
         return Err("--strict requires an OpenAPI contract".into());
     }
@@ -395,7 +440,7 @@ pub fn load_with_contract(
     }
     let contract = source
         .as_ref()
-        .map(|root| crate::openapi::Contract::compile(root, strict))
+        .map(|root| crate::openapi::Contract::compile(root, strict, file.validate_responses))
         .transpose()
         .map_err(|e| format!("OpenAPI: {e}"))?;
     check_name(&file.name)?;
@@ -416,12 +461,14 @@ pub fn load_with_contract(
             .validate(i, &mut warnings, initial.as_ref())
             .map_err(|e| format!("routes[{i}].{e}"))?;
         if routes.iter().any(|other: &Route| {
-            other.method == route.method && crate::engine::overlap(&route.path, &other.path)
+            other.method == route.method && crate::engine::ambiguous(&route.path, &other.path)
         }) {
             return Err(format!("routes[{i}] ambiguous path {}", route.path));
         }
         routes.push(route);
     }
+    // Keep original route.index for counters even when a literal shadows a template.
+    routes.sort_by_key(|r| crate::engine::specificity(&r.path));
     Ok(Scenario {
         contract,
         initial,

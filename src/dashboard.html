@@ -76,6 +76,23 @@
           <p id="hint"></p>
         </article>
       </div>
+      <article id="verification">
+        <details>
+          <summary>Verify request sequence</summary>
+          <p>List every expected HTTP request in order. Use route patterns such as /reports/{id}. Leave optional fields blank to match any value.</p>
+          <div class="row verify-tools">
+            <label>After sequence<input id="cursor" type="number" min="0" max="9007199254740991" value="0" required></label>
+            <button id="mark">Use displayed sequence</button>
+            <button id="add-check">＋ Add request</button>
+          </div>
+          <div id="expectations"></div>
+          <div class="row verify-tools">
+            <button id="verify" class="primary">Verify sequence</button>
+            <button id="save-checks">Download plan</button>
+          </div>
+          <output id="result" role="status"></output>
+        </details>
+      </article>
       <article id="history">
         <div class="row"><h2>Interaction history</h2><span id="retained"></span></div>
         <div class="row history-tools">

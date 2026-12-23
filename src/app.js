@@ -82,6 +82,14 @@ function showSnapshot(snapshot) {
   const same = current?.summary.id === summary.id &&
     current.summary.generation === summary.generation;
   const previous = id => same ? el(id).value : undefined;
+  if (current?.summary.id !== summary.id) {
+    el("expectations").replaceChildren();
+    el("cursor").value = 0;
+    el("result").textContent = "";
+    el("verification").querySelector("details").open = false;
+  } else if (current.summary.interactions !== summary.interactions || current.history.length !== history.length) {
+    el("result").textContent = "";
+  }
   current = snapshot;
   el("scenario").textContent = scenarioLabel(summary);
   if (!same) el("filter").value = "";
@@ -212,5 +220,83 @@ el("trigger").onsubmit = event => {
 el("filter").oninput = () => showHistory(current.history);
 el("clear").onclick = () => {
   if (confirm("Clear all retained interactions for " + el("title").textContent + "?")) mutate("/interactions", "DELETE");
+};
+const checks = el("expectations");
+function invalidate() { el("result").textContent = ""; }
+el("verification").oninput = invalidate;
+el("mark").onclick = () => {
+  el("cursor").value = current.summary.interactions;
+  invalidate();
+};
+el("add-check").onclick = () => {
+  if (checks.children.length >= 128) return message("A plan supports up to 128 rows.", true);
+  const row = node("div", "");
+  row.className = "expectation";
+  for (const [key, title, min, max] of [
+    ["method", "Method"], ["route", "Route"], ["rule", "Rule"], ["status", "Status", 100, 599],
+    ["outcome", "Outcome"], ["generation", "Gen.", 0, Number.MAX_SAFE_INTEGER], ["count", "Count", 1, 1024]
+  ]) {
+    const label = node("label", title);
+    const input = document.createElement("input");
+    input.name = key;
+    input.placeholder = "Any";
+    if (min !== undefined) Object.assign(input, { type: "number", min, max });
+    if (key === "count") Object.assign(input, { value: "1", required: true });
+    if (key === "method") Object.assign(input, { value: "GET", required: true, maxLength: 32 });
+    label.append(input);
+    row.append(label);
+  }
+  const remove = node("button", "Remove");
+  remove.onclick = () => { row.remove(); invalidate(); };
+  row.append(remove);
+  checks.append(row);
+  invalidate();
+};
+
+function plan() {
+  const expectations = Array.from(checks.children, row => {
+    const fields = {};
+    for (const input of row.querySelectorAll("input")) {
+      if (input.value) fields[input.name] = input.type === "number" ? input.valueAsNumber : input.value;
+    }
+    return fields;
+  });
+  return { after_sequence: el("cursor").valueAsNumber, expectations };
+}
+
+function validPlan() {
+  return Array.from(el("verification").querySelectorAll("input")).every(input => input.reportValidity());
+}
+el("save-checks").onclick = () => {
+  if (!validPlan()) return;
+  const link = node("a", "");
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(plan(), null, 2)], { type: "application/json" }));
+  link.download = "verify.json";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+};
+el("verify").onclick = async () => {
+  if (busy || !validPlan()) return;
+  busy = true;
+  const result = el("result");
+  const id = current.summary.id;
+  const body = plan();
+  document.querySelectorAll("button, input, select").forEach(item => item.disabled = true);
+  try {
+    const report = await request("/" + id + "/verify", "POST", body);
+    result.classList.toggle("bad", !report.passed);
+    const summary = report.matched + " matched through sequence " + report.through_sequence;
+    const where = report.expectation ? "Row " + report.expectation + " · occurrence " + report.occurrence : "Extra request";
+    result.textContent = report.passed ? "Passed · " + summary :
+      "Failed · " + where + " · " + report.reason + " · " + summary +
+      (report.actual ? "\n" + JSON.stringify(report.actual, null, 2) : "");
+  } catch (error) {
+    result.classList.add("bad");
+    result.textContent = error.message.includes("history_incomplete") ?
+      "History is incomplete or the cursor is ahead. Refresh and choose a retained starting point." : error.message;
+  } finally {
+    busy = false;
+    document.querySelectorAll("button, input, select").forEach(item => item.disabled = false);
+  }
 };
 run(() => Number(new URLSearchParams(location.search).get("instance")) || null);
