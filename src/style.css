@@ -95,3 +95,13 @@ aside #create { margin: 10px 0 24px }
   aside #create { margin: 0; align-self: end }
   aside { grid-template-columns: minmax(0,1fr) auto }
 }
+
+#verification { margin-top: 18px }
+#verification summary { cursor: pointer; font-size: 17px; font-weight: 650 }
+#verification p { margin: 14px 0; font-size: 14px }
+.verify-tools { justify-content: start; align-items: end; flex-wrap: wrap; margin-top: 12px }
+.verify-tools label { max-width: 180px; flex-basis: 130px }
+.expectation { display: grid; align-items: end; grid-template-columns: 1fr 2fr 1.4fr 1fr 1.4fr 1fr 1fr auto; gap: 8px; margin: 14px 0; border-top: 1px solid var(--line); padding-top: 12px }
+#result:not(:empty) { display: block; padding: 12px 14px; border-radius: 8px; margin-top: 14px; background: #def7ee; white-space: pre-wrap; overflow-wrap: anywhere }
+@media (max-width: 1160px) { .expectation { grid-template-columns: repeat(4,minmax(0,1fr)) } }
+@media (max-width: 680px) { .expectation { grid-template-columns: repeat(2,minmax(0,1fr)) } }

@@ -14,9 +14,10 @@ Start `bis` with [schema 2](configuration.md#schema-2) or [schema 3](configurati
 | `GET /admin/v1/instances/{id}/interactions` | 200 with the retained entries in ascending sequence order, default 256. |
 | `GET /admin/v1/instances/{id}/interactions.json` or `.csv` | 200 with a [redacted download](workspace.md#history), oldest first. |
 | `DELETE /admin/v1/instances/{id}/interactions` | 204 clears history and preserves the sequence and records. |
+| `POST /admin/v1/instances/{id}/verify` | 200 with [ordered assertion results](verification.md#plan-and-result). Check the `passed` boolean. Invalid plans return 400 and incomplete coverage returns 409. |
 | `DELETE /admin/v1/instances/{id}` | 204 with no body. Releases records and history. |
 
-Creation and workflow controls accept bodies. IDs are positive decimal integers with no leading zeros. IDs increase within the workspace and survive restart when persisted. Catalog instance summaries include the pinned numeric revision. A fresh [reporting instance](../examples/reporting-stateful.yaml) has one seed record.
+Creation, verification and workflow controls accept bodies. IDs are positive decimal integers with no leading zeros. IDs increase within the workspace and survive restart when persisted. Catalog instance summaries include the pinned numeric revision. A fresh [reporting instance](../examples/reporting-stateful.yaml) has one seed record.
 
 ```json
 {"scenario":"reporting-stateful","id":1,"base_path":"/instances/1","generation":0,"records":1,"interactions":0}
@@ -71,11 +72,11 @@ The summary's `interactions` counts all recorded entries since creation, includi
 }
 ```
 
-Use `sequence` for ordering. The Unix timestamp in milliseconds is diagnostic. The correlation ID combines the instance and sequence numbers. The method is capped at 32 characters. Route and rule are null when unavailable. The route is the configured pattern, excluding captured values. For simulation requests, outcome is `respond`, `fallback` or the error code. Raw payloads, query strings and headers are omitted. Startup configuration warnings go to stderr. Management calls themselves, requests for missing instances, obsolete generation attempts and transport failures before dispatch do not enter history.
+Use `sequence` for ordering. The Unix timestamp in milliseconds is diagnostic. The correlation ID combines the instance and sequence numbers. The method is capped at 32 characters. Route and rule are null when unavailable. The route is the configured pattern, excluding captured values. For simulation requests, outcome is `respond`, `fallback`, `delayed`, `disconnect`, `malformed_json` or the error code. See [response faults](configuration.md#response-faults) for the distinction between committed status and delivery. Raw payloads, query strings and headers are omitted. Startup configuration warnings go to stderr. Management calls themselves, requests for missing instances, obsolete generation attempts and transport failures before dispatch do not enter history.
 
 ### Request contract warnings
 
-Managed simulations can attach an [OpenAPI request contract](openapi.md). A violating entry adds a `warnings` array of location and code pairs. Advisory mode records the configured result as usual. In strict mode the entry has status 422, outcome `contract_violation` and a null rule. Valid requests omit this field. Control calls and event history do not undergo request validation.
+Managed simulations can attach an [OpenAPI request contract](openapi.md). Optional [response checks](openapi.md#response-checks) use the same history entry. A violating entry adds a `warnings` array of location and code pairs. Advisory mode records the configured result as usual. In strict mode the entry has status 422, outcome `contract_violation` and a null rule. Valid requests omit this field. Control calls and event history do not undergo request validation.
 
 ## Errors
 

@@ -15,6 +15,7 @@ Run the [dashboard](../README.md#try-the-dashboard) with a schema 2 or 3 file an
 | `stateful` | [Store and retrieve](../examples/reporting-stateful.yaml) | Generate a reference, store a record and query by key. |
 | `async` | [Asynchronous jobs](../examples/async.yaml) | POST to `/jobs`, advance 1000 ms, then GET `/jobs/1` under the instance prefix. |
 | `outage` | [Service outage](../examples/outage.yaml) | GET `/health` with and without `X-Test-Case: outage` for 503 and 200. |
+| `resilience` | [Receipt retries](../examples/resilience.yaml) | Replay a lost acknowledgement, delayed retry, outage and malformed poll. [Verify the attempts](verification.md) from the dashboard. |
 | `webhook` | [Local webhook](../examples/webhook.yaml) | After export and startup, manually trigger `notify` for key `sample` to POST to a trusted receiver at `http://127.0.0.1:8123/notify`. In Docker this means the container itself. |
 
 ## Edit and run
@@ -28,6 +29,10 @@ Run the [dashboard](../README.md#try-the-dashboard) with a schema 2 or 3 file an
 
 Use synthetic data in a trusted environment. Files are sent to the simulator for validation. No drafts are stored on the server. Closing or reloading the tab discards browser edits. The designer has no access to the launch file, external contract override or strict-mode options. Reapply any runtime flags when starting an export. JSON preserves supported values and list order. YAML comments, formatting and mapping presentation are not preserved.
 
+## Match paths and simulate failures
+
+In a managed endpoint use named segments such as `/institutions/{institution}/reports/{reference}`. Choose **Path parameters** to add exact conditions as a JSON object. Use the same names in whole references such as `"${request.path.reference}"`. In **respond**, enter a response delay or clear the JSON body and choose a fault. Select the blank option to remove a fault. The [configuration reference](configuration.md#response-faults) defines the limits. Under **OpenAPI contract**, enable advisory response validation for the embedded definition.
+
 ## Save and run
 
 Choose **Save** for a new [catalog revision](workspace.md#catalog-api) or **Save & run** to save and launch it. If launch fails, the save may already have succeeded. Check the library before retrying. The editor indicates whether saves survive server exit. Export a file for a portable copy.
@@ -40,7 +45,7 @@ These endpoints require the opt-in dashboard. Send the UTF-8 document as the ent
 
 | Request | Input |
 | --- | --- |
-| `GET /admin/v1/designer/templates/{name}` | One of the six fixed names above, no body. |
+| `GET /admin/v1/designer/templates/{name}` | One of the seven fixed names above, no body. |
 | `POST /admin/v1/designer/validate` | A schema 1, 2 or 3 YAML or JSON document. |
 | `POST /admin/v1/designer/openapi` | A local OpenAPI document for generating a schema 2 scenario. |
 

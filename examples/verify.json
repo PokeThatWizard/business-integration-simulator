@@ -1,0 +1,9 @@
+{
+  "expectations": [
+    { "method": "POST", "route": "/reports", "outcome": "disconnect" },
+    { "method": "POST", "rule": "retry", "status": 201, "outcome": "delayed" },
+    { "method": "GET", "status": 503 },
+    { "method": "GET", "outcome": "malformed_json" },
+    { "method": "GET", "route": "/institutions/{institution}/reports/{reference}", "rule": "poll", "status": 200 }
+  ]
+}

@@ -21,6 +21,9 @@ use tokio::{
     task::AbortHandle,
 };
 
+#[path = "verification.rs"]
+mod verification;
+
 const MAX_INSTANCES: usize = 32;
 const MAX_HISTORY: usize = 256;
 const NOT_FOUND: Failure = Failure(404, "instance_not_found");
@@ -664,6 +667,16 @@ impl Registry {
         self.with(id, |i| Ok(i.summary()))
     }
 
+    pub fn verify(&self, id: u64, body: &[u8]) -> Result<serde_json::Value, Failure> {
+        let plan = verification::Plan::parse(body)?;
+        let handle = self.handle(id)?;
+        let mut slot = handle.lock().map_err(|_| UNAVAILABLE)?;
+        // Checking history must not drive the real clock or consume a queued event.
+        slot.as_mut()
+            .ok_or(NOT_FOUND)?
+            .transaction(|i| plan.check(&i.history, i.sequence))?
+    }
+
     pub fn history(&self, id: u64) -> Result<VecDeque<Interaction>, Failure> {
         self.with(id, |i| Ok(i.history.clone()))
     }
@@ -807,21 +820,26 @@ impl Ticket {
         timestamp_ms: u64,
         method: &str,
         route: Option<&str>,
-        warnings: Vec<Warning>,
-        execute: impl FnOnce(&mut Records) -> (Option<&'a str>, Result<Reply, Failure>),
+        mut warnings: Vec<Warning>,
+        execute: impl FnOnce(
+            &mut Records,
+            &mut Vec<Warning>,
+        ) -> (Option<&'a str>, Result<Reply, Failure>),
     ) -> Result<Reply, Failure> {
         self.access(|i| {
             if i.sequence == u64::MAX {
                 return Err(EXHAUSTED);
             }
-            let (rule, result) = execute(&mut i.data);
+            let (rule, result) = execute(&mut i.data, &mut warnings);
             let (status, outcome) = match &result {
                 Ok(reply) => (
                     reply.status,
-                    if rule.is_some() {
-                        "respond"
-                    } else {
-                        "fallback"
+                    match reply.fault {
+                        Some(crate::engine::Fault::Disconnect) => "disconnect",
+                        Some(crate::engine::Fault::MalformedJson) => "malformed_json",
+                        None if reply.delay_ms > 0 => "delayed",
+                        None if rule.is_some() => "respond",
+                        None => "fallback",
                     },
                 ),
                 Err(Failure(status, code)) => (*status, *code),
@@ -855,7 +873,7 @@ mod tests {
         let old = registry.ticket(id).unwrap();
         registry.reset(id, &seed).unwrap();
         assert_eq!(
-            old.commit(0, "POST", None, vec![], |_| panic!("stale write"))
+            old.commit(0, "POST", None, vec![], |_, _| panic!("stale write"))
                 .unwrap_err(),
             Failure(409, "instance_reset")
         );
@@ -864,7 +882,7 @@ mod tests {
         registry.delete(id).unwrap();
         assert_ne!(registry.create(&seed, "test").unwrap().id, id);
         assert_eq!(
-            old.commit(1, "POST", None, vec![], |_| panic!("deleted write"))
+            old.commit(1, "POST", None, vec![], |_, _| panic!("deleted write"))
                 .unwrap_err(),
             NOT_FOUND
         );
@@ -885,7 +903,7 @@ mod tests {
             let _ = registry
                 .ticket(1)
                 .unwrap()
-                .commit(n as u64, "GET", None, vec![], |_| {
+                .commit(n as u64, "GET", None, vec![], |_, _| {
                     (None, Err(Failure(404, "route_not_found")))
                 });
         }
@@ -1108,7 +1126,7 @@ mod tests {
         registry
             .ticket(1)
             .unwrap()
-            .commit(now, "GET", None, vec![], |_| (None, Err(NOT_FOUND)))
+            .commit(now, "GET", None, vec![], |_, _| (None, Err(NOT_FOUND)))
             .err()
             .unwrap();
         let handle = registry.handle(1).unwrap();

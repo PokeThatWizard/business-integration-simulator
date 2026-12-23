@@ -224,7 +224,7 @@ pub(crate) enum Program {
 // References must occupy the complete scalar and point backwards in action order.
 struct Scope<'a> {
     initial: &'a Records,
-    capture: bool,
+    capture: &'a [&'a str],
     vars: BTreeSet<String>,
     needs_body: bool,
 }
@@ -243,7 +243,7 @@ impl Scope<'_> {
             return Ok(());
         }
         match s {
-            "${request.path.id}" if self.capture => Ok(()),
+            _ if path_name(s).is_some_and(|k| self.capture.contains(&k)) => Ok(()),
             "${request.body}" => {
                 self.needs_body = true;
                 Ok(())
@@ -325,6 +325,10 @@ impl Scope<'_> {
     }
 }
 
+pub(crate) fn path_name(s: &str) -> Option<&str> {
+    s.strip_prefix("${request.path.")?.strip_suffix('}')
+}
+
 fn variable(s: &str) -> Option<&str> {
     s.strip_prefix("${vars.")?.strip_suffix('}')
 }
@@ -333,7 +337,7 @@ impl Program {
     pub fn compile(
         mut actions: Vec<Action>,
         initial: Option<&Records>,
-        capture: bool,
+        capture: &[&str],
     ) -> Result<Self, String> {
         if actions.len() > MAX_ACTIONS {
             return Err("actions exceeds 16 entries".into());
@@ -374,6 +378,13 @@ impl Program {
         })
     }
 
+    pub fn delay_ms(&self) -> u32 {
+        match self {
+            Self::Static(reply) => reply.delay_ms,
+            Self::Managed { response, .. } => response.delay_ms,
+        }
+    }
+
     pub fn needs_body(&self) -> bool {
         matches!(
             self,
@@ -387,7 +398,7 @@ impl Program {
     pub fn execute(
         &self,
         records: Option<&mut Records>,
-        path_id: Option<&str>,
+        path: &crate::engine::Fields,
         body: Option<&Value>,
     ) -> Result<Reply, Failure> {
         let (steps, response) = match self {
@@ -399,7 +410,7 @@ impl Program {
         let records = records.ok_or(Failure(500, "invalid_program"))?;
         let mut retrieval_budget = MAX_STORAGE;
         let mut bindings = Bindings {
-            path_id,
+            path,
             body,
             vars: BTreeMap::new(),
         };
@@ -480,13 +491,15 @@ impl Program {
         }
         Ok(Reply {
             status: response.status,
+            delay_ms: response.delay_ms,
+            fault: response.fault,
             json,
         })
     }
 }
 
 struct Bindings<'a> {
-    path_id: Option<&'a str>,
+    path: &'a crate::engine::Fields,
     body: Option<&'a Value>,
     vars: BTreeMap<&'a str, Value>,
 }
@@ -503,7 +516,7 @@ impl Bindings<'_> {
 
     fn key(&self, s: &str) -> Result<String, Failure> {
         let value = match s {
-            "${request.path.id}" => self.path_id.ok_or(INVALID)?,
+            _ if let Some(name) = path_name(s) => self.path.get(name).ok_or(INVALID)?.as_str(),
             s if s.starts_with("${") => self.lookup(s)?.as_str().ok_or(INVALID)?,
             _ => s,
         };
@@ -527,7 +540,7 @@ impl Bindings<'_> {
 
     fn expand(&self, value: &mut Value, remaining: &mut usize) -> Result<(), Failure> {
         match value {
-            Value::String(s) if s == "${request.path.id}" => {
+            Value::String(s) if path_name(s).is_some() => {
                 *s = self.key(s)?;
                 *remaining = remaining.checked_sub(s.len() + 2).ok_or(TOO_LARGE)?;
             }

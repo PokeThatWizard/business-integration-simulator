@@ -48,19 +48,22 @@ pub(crate) struct RecordMatch {
 }
 
 impl RecordMatch {
-    pub fn validate(&self, seed: &Records, capture: bool) -> Result<(), String> {
+    pub fn validate(&self, seed: &Records, capture: &[&str]) -> Result<(), String> {
         if !seed.has_collection(&self.collection)
             || self.field.is_empty()
-            || !(valid_key(&self.key) || capture && self.key == "${request.path.id}")
+            || !(valid_key(&self.key)
+                || crate::actions::path_name(&self.key).is_some_and(|k| capture.contains(&k)))
         {
             return Err("invalid when.record collection, key or field".into());
         }
         Ok(())
     }
 
-    pub fn matches(&self, records: &Records, path: Option<&str>) -> bool {
-        let key = if self.key == "${request.path.id}" {
-            let Some(id) = path else { return false };
+    pub fn matches(&self, records: &Records, path: &crate::engine::Fields) -> bool {
+        let key = if let Some(name) = crate::actions::path_name(&self.key) {
+            let Some(id) = path.get(name) else {
+                return false;
+            };
             id
         } else {
             &self.key

@@ -30,6 +30,7 @@ impl Scenario {
             Err(Miss::Path)
         } else {
             allowed.sort_unstable();
+            allowed.dedup();
             Err(Miss::Method(allowed.join(", ")))
         }
     }
@@ -55,16 +56,26 @@ pub(crate) struct Rule {
     pub program: Program,
 }
 
+#[derive(Clone, Copy, Debug, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Fault {
+    Disconnect,
+    MalformedJson,
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct Reply {
     pub status: u16,
     pub json: Option<Vec<u8>>,
+    pub delay_ms: u32,
+    pub fault: Option<Fault>,
 }
 
 pub(crate) type Fields = BTreeMap<String, String>;
 
 #[derive(Default, Debug, PartialEq)]
 pub(crate) struct Conditions {
+    pub path: Fields,
     pub record: Option<crate::workflow::RecordMatch>,
     pub request_number: Option<u64>,
     pub headers: Fields,
@@ -85,9 +96,11 @@ impl Conditions {
     }
 
     fn matches_input(&self, actual: &Self) -> bool {
-        self.headers
-            .iter()
-            .all(|(k, v)| actual.headers.get(k) == Some(v))
+        self.path.iter().all(|(k, v)| actual.path.get(k) == Some(v))
+            && self
+                .headers
+                .iter()
+                .all(|(k, v)| actual.headers.get(k) == Some(v))
             && self
                 .query
                 .iter()
@@ -110,9 +123,13 @@ impl Conditions {
         {
             return false;
         }
-        self.headers
+        self.path
             .iter()
-            .all(|(k, v)| other.headers.get(k).is_none_or(|w| w == v))
+            .all(|(k, v)| other.path.get(k).is_none_or(|w| w == v))
+            && self
+                .headers
+                .iter()
+                .all(|(k, v)| other.headers.get(k).is_none_or(|w| w == v))
             && self
                 .query
                 .iter()
@@ -126,27 +143,58 @@ pub(crate) enum Decision<'a> {
     Fallback(Option<&'a Reply>),
 }
 
-fn capture<'a>(pattern: &str, path: &'a str) -> Option<&'a str> {
-    let prefix = pattern.strip_suffix("{id}")?;
-    path.strip_prefix(prefix)
-        .filter(|id| crate::actions::valid_key(id))
+pub(crate) fn parameter(segment: &str) -> Option<&str> {
+    segment.strip_prefix('{')?.strip_suffix('}')
 }
 
-pub(crate) fn overlap(a: &str, b: &str) -> bool {
-    a == b || capture(a, b).is_some() || capture(b, a).is_some()
+pub(crate) fn same_shape(a: &str, b: &str) -> bool {
+    a.split('/')
+        .map(|s| parameter(s).is_none().then_some(s))
+        .eq(b.split('/').map(|s| parameter(s).is_none().then_some(s)))
+}
+
+pub(crate) fn specificity(path: &str) -> usize {
+    path.matches('{').count()
+}
+
+pub(crate) fn ambiguous(a: &str, b: &str) -> bool {
+    specificity(a) == specificity(b)
+        && a.split('/').count() == b.split('/').count()
+        && a.split('/')
+            .zip(b.split('/'))
+            .all(|(x, y)| match (parameter(x), parameter(y)) {
+                (None, None) => x == y,
+                (Some(_), Some(_)) => true,
+                (Some(_), None) => crate::actions::valid_key(y),
+                (None, Some(_)) => crate::actions::valid_key(x),
+            })
 }
 
 impl Route {
-    pub fn capture<'a>(&self, path: &'a str) -> Option<&'a str> {
-        capture(&self.path, path)
+    pub fn capture(&self, path: &str) -> Fields {
+        self.path
+            .split('/')
+            .zip(path.split('/'))
+            .filter_map(|(part, value)| {
+                parameter(part).map(|name| (name.to_owned(), value.to_owned()))
+            })
+            .collect()
     }
 
     pub fn matches_path(&self, path: &str) -> bool {
-        if self.path.ends_with("/{id}") {
-            self.capture(path).is_some()
-        } else {
-            self.path == path
+        if !self.path.contains('{') {
+            return self.path == path;
         }
+        let mut segments = path.split('/');
+        self.path.split('/').all(|part| {
+            segments.next().is_some_and(|s| {
+                if parameter(part).is_some() {
+                    crate::actions::valid_key(s)
+                } else {
+                    part == s
+                }
+            })
+        }) && segments.next().is_none()
     }
 
     pub fn needs_json(&self) -> bool {
@@ -159,7 +207,6 @@ impl Route {
         &self,
         request: &Conditions,
         records: Option<&Records>,
-        path: Option<&str>,
         number: Option<u64>,
     ) -> Decision<'_> {
         match self.rules.iter().find(|r| {
@@ -167,7 +214,7 @@ impl Route {
             when.matches_input(request)
                 && when.request_number.is_none_or(|n| Some(n) == number)
                 && when.record.as_ref().is_none_or(|condition| {
-                    records.is_some_and(|data| condition.matches(data, path))
+                    records.is_some_and(|data| condition.matches(data, &request.path))
                 })
         }) {
             Some(rule) => Decision::Matched(rule),
@@ -180,6 +227,56 @@ impl Route {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn specificity_is_independent_of_declaration_order() {
+        let routes = [
+            "/{org}/reports/{ref}",
+            "/ACME/reports/{ref}",
+            "/ACME/reports/latest",
+        ];
+        for i in 0..3 {
+            for j in 0..3 {
+                if i == j {
+                    continue;
+                }
+                let rows:Vec<_>=[i,j,3-i-j].map(|index|json!({
+                    "path":routes[index],"method":"GET","rules":[{"name":"read","actions":[{"respond":{"status":200}}]}]
+                })).into();
+                let doc =
+                    json!({"name":"paths","schema_version":2,"initial_data":{},"routes":rows});
+                let s = crate::load(&doc.to_string()).unwrap();
+                for (path, winner) in [
+                    ("/ACME/reports/latest", 2),
+                    ("/ACME/reports/1", 1),
+                    ("/other/reports/latest", 0),
+                ] {
+                    let selected = s.route(path, "GET").ok().unwrap();
+                    assert_eq!(selected.path, routes[winner]);
+                    assert_eq!(doc["routes"][selected.index]["path"], selected.path);
+                }
+                for bad in [
+                    "/ACME/reports/",
+                    "/ACME/reports/%2F",
+                    "/ACME/reports/..",
+                    "/ACME/reports/1/more",
+                ] {
+                    assert!(matches!(s.route(bad, "GET"), Err(Miss::Path)));
+                }
+                assert!(
+                    matches!(s.route("/ACME/reports/latest","POST"),Err(Miss::Method(allow)) if allow=="GET")
+                );
+            }
+        }
+        assert!(ambiguous(
+            "/{org}/reports/latest",
+            "/ACME/reports/{reference}"
+        ));
+        assert!(!ambiguous(
+            "/{org}/reports/latest",
+            "/ACME/forms/{reference}"
+        ));
+    }
 
     #[test]
     fn selection_agrees_with_independent_scan() {
@@ -220,8 +317,7 @@ mod tests {
                             }
                         }
                         for _ in 0..2 {
-                            let actual = match scenario.routes[0].decide(&request, None, None, None)
-                            {
+                            let actual = match scenario.routes[0].decide(&request, None, None) {
                                 Decision::Matched(r) => Some((r.name.as_str(), r.priority)),
                                 Decision::Fallback(_) => None,
                             };

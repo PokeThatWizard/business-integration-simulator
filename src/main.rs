@@ -1,4 +1,6 @@
-use business_integration_simulator::{MAX_BYTES, Workspace, WorkspaceOptions, import_openapi};
+use business_integration_simulator::{
+    MAX_BYTES, Workspace, WorkspaceOptions, import_openapi, update_openapi,
+};
 use clap::Parser;
 use std::{
     fs::File,
@@ -21,8 +23,11 @@ struct Args {
     /// Generate an editable managed scenario from a local OpenAPI file
     #[arg(long,requires="output",conflicts_with_all=["openapi","strict"])]
     import_openapi: Option<PathBuf>,
+    /// Replace the embedded contract in a copy of --config, preserving custom rules
+    #[arg(long,requires="output",conflicts_with_all=["import_openapi","openapi","strict","dashboard","database","catalog","catalog_webhooks","history_limit","history_ttl_seconds"])]
+    update_openapi: Option<PathBuf>,
     /// New file to create, never overwrite
-    #[arg(long, requires = "import_openapi")]
+    #[arg(long)]
     output: Option<PathBuf>,
     /// Supply a local request contract instead of the embedded snapshot
     #[arg(long)]
@@ -68,9 +73,15 @@ fn read(file: &std::path::Path) -> Result<String, String> {
 }
 
 async fn run(args: Args) -> Result<(), String> {
-    if let (Some(input), Some(output)) = (args.import_openapi, args.output) {
-        let document =
-            import_openapi(&read(&input)?).map_err(|e| format!("{}: {e}", input.display()))?;
+    if let Some(output) = args.output {
+        let document = if let Some(input) = args.import_openapi {
+            import_openapi(&read(&input)?).map_err(|e| format!("{}: {e}", input.display()))?
+        } else if let Some(input) = args.update_openapi {
+            let file = args.config.ok_or("missing --config")?;
+            update_openapi(&read(&file)?, &read(&input)?)?
+        } else {
+            return Err("--output requires --import-openapi or --update-openapi".into());
+        };
         return File::create_new(&output)
             .and_then(|mut file| file.write_all(document.as_bytes()))
             .map_err(|e| format!("{}: {e}", output.display()));

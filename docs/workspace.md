@@ -67,7 +67,7 @@ The dashboard filter applies to the visible table. Search by method, route patte
 
 ```sh
 docker volume create bis-reports
-docker run --rm --init --read-only -p 127.0.0.1:8080:8080 --mount type=volume,source=bis-reports,target=/var/lib/bis ghcr.io/pokethatwizard/business-integration-simulator:0.7.0 --dashboard --config /etc/bis/workflow.yaml --database /var/lib/bis/reports.sqlite
+docker run --rm --init --read-only -p 127.0.0.1:8080:8080 --mount type=volume,source=bis-reports,target=/var/lib/bis ghcr.io/pokethatwizard/business-integration-simulator:0.8.0 --dashboard --config /etc/bis/workflow.yaml --database /var/lib/bis/reports.sqlite
 ```
 
 Repeat the reporting exercise and run the same container command again after stopping it. The named volume survives container removal. The image prepares the mount directory for UID and GID 10001. A host bind mount must also grant that user write access.

@@ -44,6 +44,7 @@ pub(super) fn check_designer(addr: SocketAddr) {
         "reporting",
         "outage",
         "webhook",
+        "resilience",
     ] {
         let path = format!("GET /admin/v1/designer/templates/{name}");
         let original = call(addr, &path, "", 200);

@@ -178,7 +178,8 @@ fn managed_config_rejects_bad_bindings_before_serving() {
     let overlap = format!(
         "{EXAMPLE}\n  - method: GET\n    path: /reports/sample\n    rules: [{{name: literal, actions: [{{respond: {{status: 200}}}}]}}]"
     );
-    assert!(load(&overlap).err().unwrap().contains("ambiguous"));
+    // v0.8 resolves the literal before the parameter regardless of declaration order.
+    load(&overlap).unwrap();
     let actions = EXAMPLE.replace(
         "- generate_id: { as: report_id }",
         &"- generate_id: { as: id }\n          ".repeat(16),
@@ -248,4 +249,32 @@ fn rejects_invalid_workflows_and_untrusted_destinations() {
     ] {
         assert!(load(&add(invalid)).is_err(), "accepted {invalid}");
     }
+}
+
+#[test]
+fn rejects_ambiguous_routes_unbound_names_and_invalid_faults() {
+    let doc = include_str!("../examples/resilience.yaml");
+    load(doc).unwrap();
+    for change in [
+        doc.replace("delay_ms: 100", "delay_ms: 30001"),
+        doc.replace("fault: disconnect", "fault: null"),
+        doc.replace("fault: disconnect", "fault: other"),
+        doc.replace("status: 201, fault", "status: 204, fault"),
+        doc.replace("fault: disconnect", "fault: disconnect, json: {}"),
+        doc.replace("request.path.reference", "request.path.missing"),
+        doc.replace("path: { institution:", "path: { unknown:"),
+        doc.replace(
+            "path: /institutions/{institution}/reports/{reference}",
+            "path: /{a}/{b}/{c}/{d}/{e}/{f}/{g}/{h}/{i}",
+        ),
+        doc.replace(
+            "path: /institutions/{institution}/reports/{reference}",
+            "path: /institutions/{institution}/reports/{institution}",
+        ),
+    ] {
+        assert_ne!(change, doc);
+        assert!(load(&change).is_err());
+    }
+    let overlap=doc.replace("contract:", "  - method: GET\n    path: /institutions/ACME/{kind}/{item}\n    rules: [{ name: other, actions: [{ respond: { status: 201 } }] }]\ncontract:");
+    assert!(load(&overlap).err().unwrap().contains("ambiguous"));
 }

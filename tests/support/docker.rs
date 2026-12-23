@@ -132,6 +132,8 @@ fn image_contract() {
     );
     super::contract::check_strict(strict.address());
 
+    let retries = Container::run(None, &["--config", "/etc/bis/resilience.yaml"]);
+    super::resilience::exercise(retries.address());
     volume_restart();
     let invalid = Container::start(Some("duplicate.yaml"));
     let deadline = Instant::now() + TIMEOUT;

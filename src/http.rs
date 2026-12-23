@@ -81,6 +81,7 @@ impl Workspace {
             policy,
             enable_catalog: options.dashboard || options.catalog || options.catalog_webhooks,
             dashboard: options.dashboard,
+            delays: tokio::sync::Semaphore::new(MAX_DELAYS),
             design_slots: Arc::new(tokio::sync::Semaphore::new(2)),
         }))
     }
@@ -98,7 +99,10 @@ impl Workspace {
     }
 }
 
+const MAX_DELAYS: usize = 64;
+
 struct Runtime {
+    delays: tokio::sync::Semaphore,
     catalog: Catalog,
     policy: Policy,
     enable_catalog: bool,
@@ -133,6 +137,7 @@ fn router(scenario: Scenario, dashboard: bool) -> Router {
             enable_catalog: dashboard,
             scenario,
             dashboard,
+            delays: tokio::sync::Semaphore::new(MAX_DELAYS),
             design_slots: Arc::new(tokio::sync::Semaphore::new(2)),
         }))
 }
@@ -193,11 +198,41 @@ fn error(status: StatusCode, code: &'static str) -> Response {
         .into_response()
 }
 
-fn reply(response: Reply) -> Response {
+// A failed HTTP/1 body prevents a complete response. Header visibility is transport dependent.
+struct AbortBody;
+impl http_body::Body for AbortBody {
+    type Data = axum::body::Bytes;
+    type Error = std::io::Error;
+    fn poll_frame(
+        self: std::pin::Pin<&mut Self>,
+        _: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Result<http_body::Frame<Self::Data>, Self::Error>>> {
+        std::task::Poll::Ready(Some(Err(std::io::Error::other("simulated disconnect"))))
+    }
+}
+
+async fn reply(response: Reply) -> Response {
+    if response.delay_ms > 0 {
+        tokio::time::sleep(std::time::Duration::from_millis(response.delay_ms.into())).await;
+    }
     // All status codes were range-checked before binding.
     let Ok(status) = StatusCode::from_u16(response.status) else {
         return error(StatusCode::INTERNAL_SERVER_ERROR, "invalid_status");
     };
+    match response.fault {
+        Some(crate::engine::Fault::Disconnect) => {
+            return (
+                status,
+                [(header::CONNECTION, "close")],
+                Body::new(AbortBody),
+            )
+                .into_response();
+        }
+        Some(crate::engine::Fault::MalformedJson) => {
+            return (status, [(header::CONTENT_TYPE, "application/json")], "{").into_response();
+        }
+        None => {}
+    }
     match response.json {
         Some(json) => (status, [(header::CONTENT_TYPE, "application/json")], json).into_response(),
         None => (status, Body::empty()).into_response(),
@@ -244,6 +279,12 @@ fn admin(runtime: &Runtime, path: &str, method: &str, body: &[u8]) -> Result<Res
         return Err(Failure(404, "route_not_found"));
     }
     let ok = StatusCode::OK;
+    if let (Some("instances"), Some(id), Some("verify")) = resource {
+        if method != "POST" {
+            return Ok(wrong_method("POST"));
+        }
+        return json(ok, registry.verify(parse_id(id)?, body)?);
+    }
     if !body.is_empty() && !(resource == (Some("instances"), None, None) && method == "POST") {
         return Err(Failure(400, "unexpected_body"));
     }
@@ -372,7 +413,7 @@ fn normalize(
     parts: &axum::http::request::Parts,
     body: &[u8],
     route: &crate::engine::Route,
-    key: Option<&str>,
+    path: Fields,
     contract: Option<&openapi::Contract>,
     warnings: &mut Vec<Warning>,
 ) -> Result<Conditions, Failure> {
@@ -386,6 +427,7 @@ fn normalize(
         None
     };
     let fields = Conditions {
+        path,
         headers: header_fields(&parts.headers),
         query,
         json,
@@ -402,7 +444,6 @@ fn normalize(
             .check(openapi::Request {
                 method: &route.method,
                 pattern: &route.path,
-                key,
                 fields: &fields,
                 has_body,
                 invalid_headers: &invalid_headers,
@@ -423,7 +464,6 @@ fn normalize(
 fn execute<'a>(
     selection: Result<&'a crate::engine::Route, Failure>,
     input: &Conditions,
-    path_id: Option<&str>,
     mut records: Option<&mut Records>,
     selected: &mut Option<&'a str>,
 ) -> Result<Reply, Failure> {
@@ -433,10 +473,11 @@ fn execute<'a>(
         .and_then(|r| r.flow.as_mut())
         .map(|flow| flow.count(route.index))
         .transpose()?;
-    match route.decide(input, records.as_deref(), path_id, number) {
+    match route.decide(input, records.as_deref(), number) {
         Decision::Matched(rule) => {
             *selected = Some(rule.name.as_str());
-            rule.program.execute(records, path_id, input.json.as_ref())
+            rule.program
+                .execute(records, &input.path, input.json.as_ref())
         }
         Decision::Fallback(Some(reply)) => Ok(reply.clone()),
         Decision::Fallback(None) => Err(Failure(404, "no_matching_rule")),
@@ -688,7 +729,7 @@ async fn serve(runtime: &Runtime, request: Request) -> Result<Response, Failure>
     let mut pattern = None;
     let mut warnings = Vec::new();
     let mut input = Conditions::default();
-    let mut path_id = None;
+    let mut delay_slot = None;
     let selection = bytes.and_then(|body| {
         let route = scenario.route(path, method).map_err(|miss| match miss {
             Miss::Path => Failure(404, "route_not_found"),
@@ -698,25 +739,48 @@ async fn serve(runtime: &Runtime, request: Request) -> Result<Response, Failure>
             }
         })?;
         pattern = Some(route.path.as_str());
-        path_id = route.capture(path);
         input = normalize(
             &parts,
             &body,
             route,
-            path_id,
+            route.capture(path),
             scenario.contract.as_ref(),
             &mut warnings,
         )?;
+        // Reserve before consuming counters or staging effects. Busy routes cannot
+        // change behavior merely because a different request finished sleeping.
+        if route.rules.iter().any(|r| r.program.delay_ms() > 0)
+            || route.fallback.as_ref().is_some_and(|r| r.delay_ms > 0)
+        {
+            delay_slot = Some(
+                runtime
+                    .delays
+                    .try_acquire()
+                    .map_err(|_| Failure(503, "delay_limit"))?,
+            );
+        }
         Ok(route)
     });
     let mut name = None;
     let result = if let Some(ticket) = ticket {
-        ticket.commit(timestamp(), method, pattern, warnings, |records| {
-            let result = execute(selection, &input, path_id, Some(records), &mut name);
-            (name, result)
-        })
+        ticket.commit(
+            timestamp(),
+            method,
+            pattern,
+            warnings,
+            |records, warnings| {
+                let result = execute(selection, &input, Some(records), &mut name);
+                if let (Ok(reply), Some(pattern), Some(contract)) =
+                    (&result, pattern, &scenario.contract)
+                {
+                    warnings.extend(contract.check_response(method, pattern, reply).warnings);
+                    warnings.truncate(crate::schema::MAX_WARNINGS);
+                }
+                (name, result)
+            },
+        )
     } else {
-        execute(selection, &input, path_id, None, &mut name)
+        execute(selection, &input, None, &mut name)
     };
     if let (Err(Failure(405, _)), Some(allowed)) = (&result, allow) {
         return Ok(wrong_method(&allowed));
@@ -730,5 +794,59 @@ async fn serve(runtime: &Runtime, request: Request) -> Result<Response, Failure>
         name.unwrap_or("<fallback>"),
         response.status
     );
-    Ok(reply(response))
+    drop(input);
+    let response = reply(response).await;
+    drop(delay_slot);
+    Ok(response)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[tokio::test]
+    async fn delay_capacity_precedes_mutation_and_sleeps_outside_the_lock() {
+        let text =
+            include_str!("../examples/resilience.yaml").replace("delay_ms: 100", "delay_ms: 30000");
+        let runtime = Workspace::open(
+            &text,
+            None,
+            false,
+            WorkspaceOptions {
+                database: None,
+                database_limit_mib: 512,
+                history_limit: 256,
+                history_ttl_seconds: None,
+                dashboard: false,
+                catalog: false,
+                catalog_webhooks: false,
+            },
+        )
+        .unwrap()
+        .0;
+        let seed = runtime.scenario.initial.as_ref().unwrap();
+        runtime.instances.create(seed, "receipt-retries").unwrap();
+        let post = || {
+            Request::post("/instances/1/reports")
+                .body(Body::empty())
+                .unwrap()
+        };
+        let all = runtime.delays.try_acquire_many(MAX_DELAYS as u32).unwrap();
+        assert!(matches!(
+            serve(&runtime, post()).await,
+            Err(Failure(503, "delay_limit"))
+        ));
+        drop(all);
+        let _lost = serve(&runtime, post()).await.unwrap();
+        // The rejected attempt did not consume the first-request fault.
+        let mut delayed = std::pin::pin!(serve(&runtime, post()));
+        tokio::select! {
+            biased;
+            _=&mut delayed=>panic!("second reply must wait"),
+            _=tokio::task::yield_now()=>{}
+        }
+        assert_eq!(runtime.delays.available_permits(), MAX_DELAYS - 1);
+        let result=runtime.instances.verify(1,br#"{"expectations":[{"method":"POST","status":503},{"method":"POST","outcome":"disconnect"},{"method":"POST","outcome":"delayed"}]}"#).unwrap();
+        assert_eq!(result["passed"], true);
+        runtime.instances.reset(1, seed).unwrap();
+    }
 }

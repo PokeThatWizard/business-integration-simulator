@@ -16,6 +16,7 @@ pub(crate) fn template(name: &str) -> Option<&'static str> {
         "async" => include_str!("../examples/async.yaml"),
         "reporting" => include_str!("../examples/reporting-workflow.yaml"),
         "outage" => include_str!("../examples/outage.yaml"),
+        "resilience" => include_str!("../examples/resilience.yaml"),
         "webhook" => include_str!("../examples/webhook.yaml"),
         _ => return None,
     })

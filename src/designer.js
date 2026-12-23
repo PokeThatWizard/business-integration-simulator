@@ -8,6 +8,7 @@ const templates = [
   ["stateful", "Stateful", "Store and retrieve", "Generate references and query isolated records."],
   ["async", "Workflow", "Asynchronous jobs", "Submit a job and schedule its completion."],
   ["outage", "Static", "Service outage", "Use a header to switch between success and HTTP 503."],
+  ["resilience", "Resilience", "Receipt retries", "Lose an acknowledgement, delay a retry and recover from a broken receipt."],
   ["webhook", "Workflow", "Local webhook", "Trigger a callback to a trusted loopback receiver."]
 ];
 let draft, routeIndex = 0, ruleIndex = 0, section = "routes", eventName;
@@ -236,6 +237,8 @@ function routeList() {
 
 function responseFields(response) {
   return group("fields", field(response, "status", "HTTP status", "integer"),
+    field(response, "delay_ms", "Response delay (ms)", "integer", true),
+    field(response, "fault", "Fault (omit body)", ["", "disconnect", "malformed_json"], true),
     jsonField(response, "json", "Body", true));
 }
 
@@ -283,6 +286,7 @@ function actionsPanel(actions) {
 function conditions(rule) {
   const box = group("divider", tag("h3", "Match conditions"));
   const labels = { headers: "Headers", query: "Query", json: "Exact body" };
+  if (draft.schema_version > 1) labels.path = "Path parameters";
   if (draft.schema_version === 3) Object.assign(labels, { record: "Stored field", request_number: "Request number" });
   if (!rule.when) box.append(tag("p", "Any request on this endpoint can match.", "note"));
   const add = group("tools");
@@ -290,7 +294,7 @@ function conditions(rule) {
     if (!Object.hasOwn(rule.when ?? {}, key)) {
       add.append(button("＋ " + title, () => change(() => {
         rule.when ??= {};
-        const defaults = { headers: { "X-Test": "example" }, query: { mode: "test" }, json: {},
+        const defaults = { path: { id: "1" }, headers: { "X-Test": "example" }, query: { mode: "test" }, json: {},
           request_number: 1, record: { collection: "", key: "sample", field: "state", equals: "ready" } };
         rule.when[key] = defaults[key];
       })));
@@ -439,6 +443,8 @@ function render() {
   if (section === "workflow") workflowPanel(panel);
   if (section === "contract") panel.append(tag("h2", "Embedded contract"),
     tag("p", "The request contract and response rules are independent. Changing a rule leaves this snapshot intact."),
+    button(draft.validate_responses ? "Disable response validation" : "Enable response validation",
+      () => change(() => { draft.validate_responses = !draft.validate_responses; })),
     jsonField(draft, "contract", "OpenAPI"));
 }
 
