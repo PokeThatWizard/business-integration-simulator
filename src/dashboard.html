@@ -17,10 +17,11 @@
       </svg>
       <strong>Business Integration<br>Simulator</strong>
     </div>
+    <label class="launch">Scenario<select id="catalog"><option value="">Startup scenario</option></select></label>
     <button id="create" class="primary"><span aria-hidden="true">＋</span> New instance</button>
     <h2>Instances <span id="total"></span></h2>
     <nav id="instances" aria-label="Instances"></nav>
-    <p class="foot">Local workspace<br>Use synthetic data only.</p>
+    <p class="foot"><span id="mode">Local workspace</span><br>Use synthetic data only.</p>
   </aside>
   <main>
     <header>
@@ -42,7 +43,7 @@
         </g>
       </svg>
       <h1>Start a simulation</h1>
-      <p>Create an isolated instance of the loaded scenario.<br>Its records, controls and interaction history will appear here.</p>
+      <p>Create an isolated instance of the selected scenario.<br>Its records, controls and interaction history will appear here.</p>
       <button class="primary" id="start">Create instance</button>
     </section>
     <section id="detail" hidden>
@@ -77,6 +78,11 @@
       </div>
       <article id="history">
         <div class="row"><h2>Interaction history</h2><span id="retained"></span></div>
+        <div class="row history-tools">
+          <input type="search" id="filter" placeholder="Filter by route, status, rule…" aria-label="Filter history">
+          <span>Export all <a id="json">JSON</a> · <a id="csv">CSV</a></span>
+          <button id="clear" class="danger">Clear history</button>
+        </div>
         <div class="scroll">
           <table>
             <thead><tr><th>Seq.</th><th>Gen.</th><th>Request / event</th><th>Rule</th><th>Status</th><th>Outcome &amp; warnings</th></tr></thead>

@@ -1,6 +1,4 @@
-use business_integration_simulator::{
-    MAX_BYTES, app, dashboard_app, import_openapi, load_with_contract,
-};
+use business_integration_simulator::{MAX_BYTES, Workspace, WorkspaceOptions, import_openapi};
 use clap::Parser;
 use std::{
     fs::File,
@@ -35,6 +33,24 @@ struct Args {
     /// Serve /dashboard and expose stored records for trusted local inspection
     #[arg(long, conflicts_with = "import_openapi")]
     dashboard: bool,
+    /// Persist managed scenarios, instances and history in a local SQLite file
+    #[arg(long, conflicts_with = "import_openapi")]
+    database: Option<PathBuf>,
+    /// Maximum SQLite database size in MiB
+    #[arg(long,default_value_t=512,value_parser=clap::value_parser!(u32).range(1..=4096),requires="database")]
+    database_limit_mib: u32,
+    /// Maximum retained interactions per instance
+    #[arg(long,default_value_t=256,value_parser=clap::value_parser!(u32).range(1..=1024),conflicts_with="import_openapi")]
+    history_limit: u32,
+    /// Expire interactions using wall time on access
+    #[arg(long,value_parser=clap::value_parser!(u32).range(1..),conflicts_with="import_openapi")]
+    history_ttl_seconds: Option<u32>,
+    /// Enable trusted scenario management without the dashboard
+    #[arg(long, conflicts_with = "import_openapi")]
+    catalog: bool,
+    /// Enable scenario management including outbound callbacks from saved definitions
+    #[arg(long, conflicts_with = "import_openapi")]
+    catalog_webhooks: bool,
     /// IPv4 listen address. Use 0.0.0.0 inside a container for port forwarding.
     #[arg(long, default_value_t = Ipv4Addr::LOCALHOST)]
     bind: Ipv4Addr,
@@ -62,22 +78,31 @@ async fn run(args: Args) -> Result<(), String> {
     let file = args.config.ok_or("missing --config")?;
     let path = file.display();
     let external = args.openapi.as_deref().map(read).transpose()?;
-    let scenario = load_with_contract(&read(&file)?, external.as_deref(), args.strict)
-        .map_err(|e| format!("{path}: {e}"))?;
-    for warning in scenario.warnings() {
+    let workspace = Workspace::open(
+        &read(&file)?,
+        external.as_deref(),
+        args.strict,
+        WorkspaceOptions {
+            database: args.database,
+            database_limit_mib: args.database_limit_mib,
+            history_limit: args.history_limit,
+            history_ttl_seconds: args.history_ttl_seconds,
+            dashboard: args.dashboard,
+            catalog: args.catalog,
+            catalog_webhooks: args.catalog_webhooks,
+        },
+    )
+    .map_err(|e| format!("{path}: {e}"))?;
+    for warning in workspace.warnings() {
         eprintln!("{path}: warning: {warning}");
     }
 
-    let router = if args.dashboard {
-        dashboard_app(scenario)?
-    } else {
-        app(scenario)
-    };
     let bind = SocketAddrV4::new(args.bind, args.port);
     let listener = tokio::net::TcpListener::bind(bind)
         .await
         .map_err(|e| format!("cannot bind {bind}: {e}"))?;
     let address = listener.local_addr().map_err(|e| e.to_string())?;
+    let router = workspace.into_router()?;
     println!("Listening on http://{address}");
     axum::serve(listener, router)
         .await

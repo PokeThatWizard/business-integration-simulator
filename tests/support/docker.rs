@@ -38,6 +38,10 @@ impl Container {
     }
 
     fn run(fixture: Option<&str>, options: &[&str]) -> Self {
+        Self::mounted(fixture, options, None)
+    }
+
+    fn mounted(fixture: Option<&str>, options: &[&str], volume: Option<&str>) -> Self {
         let mut args = vec![
             "run",
             "--pull=never",
@@ -58,6 +62,9 @@ impl Container {
                 path.display()
             );
             args.extend(["--mount", &mount]);
+        }
+        if let Some(volume) = volume {
+            args.extend(["--mount", volume]);
         }
         args.push(IMAGE);
         args.extend_from_slice(options);
@@ -125,6 +132,7 @@ fn image_contract() {
     );
     super::contract::check_strict(strict.address());
 
+    volume_restart();
     let invalid = Container::start(Some("duplicate.yaml"));
     let deadline = Instant::now() + TIMEOUT;
     loop {
@@ -156,4 +164,40 @@ fn image_contract() {
         "{diagnostic}"
     );
     assert!(diagnostic.contains("duplicate mapping key"), "{diagnostic}");
+}
+
+struct Volume(String);
+
+impl Drop for Volume {
+    fn drop(&mut self) {
+        let _ = Command::new("docker")
+            .args(["volume", "rm", &self.0])
+            .output();
+    }
+}
+
+fn volume_restart() {
+    let volume = Volume(docker(&["volume", "create"]));
+    let mount = format!("type=volume,source={},target=/var/lib/bis", volume.0);
+    let start = || {
+        Container::mounted(
+            None,
+            &[
+                "--config",
+                "/etc/bis/workflow.yaml",
+                "--database",
+                "/var/lib/bis/test.sqlite",
+            ],
+            Some(&mount),
+        )
+    };
+    let container = start();
+    let addr = container.address();
+    super::managed::call(addr, "POST /admin/v1/instances", "", 201);
+    super::managed::call(addr, "POST /instances/1/reports", "{}", 201);
+    drop(container);
+    let restored = start();
+    let result = super::managed::call(restored.address(), "GET /admin/v1/instances/1", "", 200);
+    assert_eq!(result["records"], 1);
+    assert_eq!(result["workflow"]["pending"], 2);
 }

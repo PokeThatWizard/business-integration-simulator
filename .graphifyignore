@@ -10,3 +10,6 @@ graphify-out/
 *.local.yml
 *.pem
 *.key
+
+*.db*
+*.sqlite*

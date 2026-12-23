@@ -1,20 +1,22 @@
 # Management API v1
 
-Start `bis` with [schema 2](configuration.md#schema-2) or [schema 3](configuration.md#schema-3) to enable this API. One validated file defines all instances for that process. Startup creates no instances. The API has no authentication or persistence. Use only in trusted local or isolated CI environments. Anyone with network access can manage instances.
+Start `bis` with [schema 2](configuration.md#schema-2) or [schema 3](configuration.md#schema-3) to enable this API. The startup file supplies the default scenario. A new workspace starts with no instances. The API has no authentication. See [workspaces](workspace.md) for optional persistence and the scenario catalog. Use only in trusted local or isolated CI environments. Anyone with network access can manage instances.
 
 ## Operations
 
 | Request | Successful result |
 | --- | --- |
-| `POST /admin/v1/instances` | 201 with a new summary. Send no body, `{}` or `{"scenario":"reporting-stateful"}` using the loaded scenario name. |
+| `POST /admin/v1/instances` | 201 with a new summary. Send no body, `{}` or `{"scenario":"reporting-stateful"}` using the loaded scenario name. To launch a [catalog revision](workspace.md#catalog-api) include both `scenario` and `revision`. |
 | `GET /admin/v1/instances` | 200 with an array of summaries ordered by numeric ID. Concurrent changes may appear between individual summaries. |
 | `GET /admin/v1/instances/{id}` | 200 with the current summary. |
 | `POST /admin/v1/instances/{id}/reset` | 200 with the restored summary and incremented generation. |
 | `GET /admin/v1/instances/{id}/snapshot` | 200 with a consistent inspection view when `--dashboard` is enabled. |
-| `GET /admin/v1/instances/{id}/interactions` | 200 with the most recent 256 interaction entries in ascending sequence order. |
+| `GET /admin/v1/instances/{id}/interactions` | 200 with the retained entries in ascending sequence order, default 256. |
+| `GET /admin/v1/instances/{id}/interactions.json` or `.csv` | 200 with a [redacted download](workspace.md#history), oldest first. |
+| `DELETE /admin/v1/instances/{id}/interactions` | 204 clears history and preserves the sequence and records. |
 | `DELETE /admin/v1/instances/{id}` | 204 with no body. Releases records and history. |
 
-Creation and workflow controls accept bodies. IDs are positive decimal integers with no leading zeros. IDs increase within the process and are never reused until restart. A fresh [reporting instance](../examples/reporting-stateful.yaml) has one seed record.
+Creation and workflow controls accept bodies. IDs are positive decimal integers with no leading zeros. IDs increase within the workspace and survive restart when persisted. Catalog instance summaries include the pinned numeric revision. A fresh [reporting instance](../examples/reporting-stateful.yaml) has one seed record.
 
 ```json
 {"scenario":"reporting-stateful","id":1,"base_path":"/instances/1","generation":0,"records":1,"interactions":0}
@@ -84,6 +86,7 @@ Errors use JSON such as `{"error":"instance_not_found"}`. Unsupported methods re
 | 400 | `invalid_scenario`, `invalid_json`, `unexpected_body` | The creation body is unsupported, the JSON is malformed or an operation received a forbidden body. |
 | 404 | `instance_not_found` | The ID is invalid, missing or deleted. |
 | 404 | `route_not_found` | Unknown path or missing instance prefix. |
+| 507 | `storage_failed` | Local checkpoint failed. Follow the [recovery steps](workspace.md#storage-and-recovery). |
 | 409 | `instance_limit` | The process has 32 live instances. Delete one before creating another. |
 | 409 | `instance_reset` | A reset invalidated a pending simulation request. |
 | 413 | `body_too_large` | Body exceeds 1 MiB. |

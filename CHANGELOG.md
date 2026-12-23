@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.7.0](docs/releases/v0.7.0.md) — 2026-12-23
+
+- Added [local workspaces](docs/workspace.md) with optional SQLite recovery for records, counters, pending events, history and catalog revisions. Docker supports a named volume.
+- Added dashboard scenario selection, designer save, launch, duplicate and delete operations and an opt-in headless catalog. Each instance pins its own revision.
+- Added count and age limits, history filtering, clearing and redacted JSON and CSV downloads. Existing schemas need no migration. In-memory runs and the 256-entry default remain available. Catalog callbacks require explicit opt-in.
+
 ## [0.6.0](docs/releases/v0.6.0.md) — 2026-12-22
 
 - Added a [visual designer](docs/designer.md) for all three schemas, including ordered actions, condition and fallback controls, an event diagram, manual triggers and loopback webhooks.

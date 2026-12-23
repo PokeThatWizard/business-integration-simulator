@@ -1,8 +1,10 @@
 use crate::{
     MAX_BYTES, Scenario,
     actions::{Failure, Records},
+    catalog::{Catalog, Policy},
     engine::{Conditions, Decision, Fields, Miss, Reply},
-    instances::Registry,
+    instances::{Registry, Retention},
+    storage::Store,
 };
 use axum::{
     Router,
@@ -17,7 +19,89 @@ use std::{collections::BTreeSet, error::Error, sync::Arc};
 use crate::{instances::timestamp, openapi, schema::Warning, workflow::Control};
 use serde::Serialize;
 
+pub struct Workspace(Runtime);
+
+pub struct WorkspaceOptions {
+    pub database: Option<std::path::PathBuf>,
+    pub database_limit_mib: u32,
+    pub history_limit: u32,
+    pub history_ttl_seconds: Option<u32>,
+    pub dashboard: bool,
+    pub catalog: bool,
+    pub catalog_webhooks: bool,
+}
+
+impl Workspace {
+    pub fn open(
+        text: &str,
+        external: Option<&str>,
+        strict: bool,
+        options: WorkspaceOptions,
+    ) -> Result<Self, String> {
+        let scenario = crate::load_with_contract(text, external, strict)?;
+        if scenario.initial.is_none() {
+            if options.dashboard {
+                return Err("--dashboard requires schema 2 or 3".into());
+            }
+            if options.database.is_some()
+                || options.catalog
+                || options.catalog_webhooks
+                || options.history_ttl_seconds.is_some()
+                || options.history_limit != 256
+            {
+                return Err("workspace options require schema 2 or 3".into());
+            }
+        }
+        if !(1..=1024).contains(&options.history_limit)
+            || options.history_ttl_seconds == Some(0)
+            || !(1..=4096).contains(&options.database_limit_mib)
+        {
+            return Err("invalid workspace limits".into());
+        }
+        let retention = Retention {
+            count: options.history_limit as usize,
+            ttl_ms: options.history_ttl_seconds.map(|n| u64::from(n) * 1000),
+        };
+        let policy = Policy {
+            strict,
+            webhooks: options.catalog_webhooks,
+        };
+        let (instances, catalog) = if let Some(path) = options.database {
+            let identity =
+                serde_json::to_string(&(text, external, strict)).map_err(|e| e.to_string())?;
+            let (store, state) = Store::open(&path, &identity, options.database_limit_mib)?;
+            Registry::recover(&scenario, Arc::new(store), retention, policy, state)?
+        } else {
+            (Registry::memory(retention), Catalog::default())
+        };
+        Ok(Self(Runtime {
+            scenario,
+            instances,
+            catalog,
+            policy,
+            enable_catalog: options.dashboard || options.catalog || options.catalog_webhooks,
+            dashboard: options.dashboard,
+            design_slots: Arc::new(tokio::sync::Semaphore::new(2)),
+        }))
+    }
+
+    pub fn warnings(&self) -> &[String] {
+        self.0.scenario.warnings()
+    }
+
+    /// Call after binding, inside the Tokio runtime.
+    pub fn into_router(self) -> Result<Router, String> {
+        self.0.instances.resume()?;
+        Ok(Router::new()
+            .fallback(dispatch)
+            .with_state(Arc::new(self.0)))
+    }
+}
+
 struct Runtime {
+    catalog: Catalog,
+    policy: Policy,
+    enable_catalog: bool,
     scenario: Scenario,
     instances: Registry,
     dashboard: bool,
@@ -40,8 +124,14 @@ fn router(scenario: Scenario, dashboard: bool) -> Router {
     Router::new()
         .fallback(dispatch)
         .with_state(Arc::new(Runtime {
-            scenario,
             instances: Registry::default(),
+            catalog: Catalog::default(),
+            policy: Policy {
+                strict: scenario.contract.as_ref().is_some_and(|c| c.strict),
+                webhooks: false,
+            },
+            enable_catalog: dashboard,
+            scenario,
             dashboard,
             design_slots: Arc::new(tokio::sync::Semaphore::new(2)),
         }))
@@ -158,10 +248,27 @@ fn admin(runtime: &Runtime, path: &str, method: &str, body: &[u8]) -> Result<Res
         return Err(Failure(400, "unexpected_body"));
     }
     match (resource, method) {
+        ((Some("workspace"), None, None), _) if runtime.enable_catalog => {
+            if method != "GET" {
+                return Ok(wrong_method("GET"));
+            }
+            json(
+                ok,
+                serde_json::json!({"startup":runtime.scenario.name,"persistent":registry.persistent()}),
+            )
+        }
         ((Some("instances"), None, None), "POST") => {
             if !body.is_empty() {
                 let input: serde_json::Value =
                     serde_json::from_slice(body).map_err(|_| Failure(400, "invalid_json"))?;
+                if runtime.enable_catalog
+                    && let (Some(name), Some(rev)) =
+                        (input["scenario"].as_str(), input["revision"].as_u64())
+                    && input.as_object().is_some_and(|o| o.len() == 2)
+                {
+                    let pinned = runtime.catalog.get(name, Some(rev))?;
+                    return json(StatusCode::CREATED, registry.launch(pinned)?);
+                }
                 if input != serde_json::json!({})
                     && input != serde_json::json!({"scenario":runtime.scenario.name})
                 {
@@ -201,9 +308,47 @@ fn admin(runtime: &Runtime, path: &str, method: &str, body: &[u8]) -> Result<Res
             )
                 .into_response())
         }
-        ((Some("instances"), Some(id), Some("interactions")), _) => {
+        ((Some("instances"), Some(id), Some("interactions")), "DELETE") => {
+            registry.clear(parse_id(id)?)?;
+            Ok(StatusCode::NO_CONTENT.into_response())
+        }
+        (
+            (
+                Some("instances"),
+                Some(id),
+                Some(format @ ("interactions.json" | "interactions.csv")),
+            ),
+            _,
+        ) => {
             if method != "GET" {
                 return Ok(wrong_method("GET"));
+            }
+            let history = registry.history(parse_id(id)?)?;
+            let response = if format == "interactions.json" {
+                json(ok, history)?
+            } else {
+                (
+                    [(header::CONTENT_TYPE, "text/csv; charset=utf-8")],
+                    crate::instances::csv(history)?,
+                )
+                    .into_response()
+            };
+            Ok((
+                [
+                    (
+                        header::CONTENT_DISPOSITION,
+                        format!("attachment; filename=bis-{id}-{format}"),
+                    ),
+                    (header::CACHE_CONTROL, "no-store".to_owned()),
+                    (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
+                ],
+                response,
+            )
+                .into_response())
+        }
+        ((Some("instances"), Some(id), Some("interactions")), _) => {
+            if method != "GET" {
+                return Ok(wrong_method("DELETE, GET"));
             }
             json(ok, registry.history(parse_id(id)?)?)
         }
@@ -385,6 +530,96 @@ async fn design(
         .into_response())
 }
 
+async fn catalog(
+    runtime: &Runtime,
+    path: &str,
+    method: &str,
+    body: Body,
+) -> Result<Response, Failure> {
+    let bytes = read_body(body).await?;
+    if method != "PUT" && !bytes.is_empty() {
+        return Err(Failure(400, "unexpected_body"));
+    }
+    let mut parts = path.split('/');
+    let resource = (parts.next(), parts.next(), parts.next());
+    if parts.next().is_some() {
+        return Err(Failure(404, "route_not_found"));
+    }
+    let entries = &runtime.catalog;
+    let ok = StatusCode::OK;
+    let response = match resource {
+        (Some("scenarios"), None, None) if method == "GET" => json(ok, entries.list()?)?,
+        (Some("scenarios"), Some(name), None) if method == "GET" => {
+            let value = entries.get(name, None)?;
+            json(
+                ok,
+                serde_json::json!({"document":value.document,"revision":value.revision,"warnings":value.scenario.warnings()}),
+            )?
+        }
+        (Some("scenarios"), _, None) => wrong_method("GET"),
+        (Some("scenarios"), Some(name), Some(revision)) => {
+            let expected = revision
+                .parse::<u64>()
+                .ok()
+                .filter(|n| n.to_string() == revision)
+                .ok_or(Failure(400, "invalid_revision"))?;
+            match method {
+                "DELETE" => {
+                    entries.delete(name, expected)?;
+                    StatusCode::NO_CONTENT.into_response()
+                }
+                "PUT" => {
+                    let slot = runtime
+                        .design_slots
+                        .clone()
+                        .try_acquire_owned()
+                        .map_err(|_| Failure(503, "designer_busy"))?;
+                    let policy = runtime.policy;
+                    let result = tokio::task::spawn_blocking(move || {
+                        let _slot = slot;
+                        let source =
+                            std::str::from_utf8(&bytes).map_err(|_| "invalid UTF-8".to_string())?;
+                        let document = crate::designer::prepare(source, false)?.document;
+                        let scenario = policy.compile(&document)?;
+                        Ok::<_, String>((scenario, document))
+                    })
+                    .await
+                    .map_err(|_| Failure(500, "designer_unavailable"))?;
+                    match result {
+                        Err(message) => json(
+                            StatusCode::UNPROCESSABLE_ENTITY,
+                            serde_json::json!({"error":"invalid_document","message":message}),
+                        )?,
+                        Ok((scenario, document)) => {
+                            if scenario.name != name {
+                                return Err(Failure(400, "name_mismatch"));
+                            }
+                            json(
+                                if expected == 0 {
+                                    StatusCode::CREATED
+                                } else {
+                                    ok
+                                },
+                                entries.save(scenario, document, expected)?,
+                            )?
+                        }
+                    }
+                }
+                _ => wrong_method("DELETE, PUT"),
+            }
+        }
+        _ => return Err(Failure(404, "route_not_found")),
+    };
+    Ok((
+        [
+            (header::CACHE_CONTROL, "no-store"),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        ],
+        response,
+    )
+        .into_response())
+}
+
 async fn dispatch(State(runtime): State<Arc<Runtime>>, request: Request) -> Response {
     serve(&runtime, request).await.unwrap_or_else(failure)
 }
@@ -399,6 +634,11 @@ async fn serve(runtime: &Runtime, request: Request) -> Result<Response, Failure>
             return dashboard_asset(path, method, &read_body(body).await?);
         }
         if let Some(admin_path) = path.strip_prefix("/admin/v1/") {
+            if runtime.enable_catalog
+                && (admin_path == "scenarios" || admin_path.starts_with("scenarios/"))
+            {
+                return catalog(runtime, admin_path, method, body).await;
+            }
             if runtime.dashboard
                 && let Some(operation) = admin_path.strip_prefix("designer/")
             {
@@ -408,12 +648,15 @@ async fn serve(runtime: &Runtime, request: Request) -> Result<Response, Failure>
                 .strip_prefix("instances/")
                 .and_then(|p| p.strip_suffix("/controls"))
                 && !id.contains('/')
-                && scenario.initial.as_ref().is_some_and(|s| s.flow.is_some())
             {
                 if method != "POST" {
                     return Ok(wrong_method("POST"));
                 }
                 let ticket = runtime.instances.ticket(parse_id(id)?)?;
+                let scenario = ticket.pinned.as_ref().map_or(scenario, |p| &p.scenario);
+                if !scenario.initial.as_ref().is_some_and(|s| s.flow.is_some()) {
+                    return Err(Failure(404, "route_not_found"));
+                }
                 let bytes = read_body(body).await?;
                 if bytes.iter().find(|b| !b.is_ascii_whitespace()) != Some(&b'{') {
                     return Err(Failure(400, "invalid_control"));
@@ -437,6 +680,8 @@ async fn serve(runtime: &Runtime, request: Request) -> Result<Response, Failure>
         (path, None)
     };
 
+    let pinned = ticket.as_ref().and_then(|t| t.pinned.clone());
+    let scenario = pinned.as_ref().map_or(scenario, |p| &p.scenario);
     // Never hold a lock while waiting for the client. A reset invalidates this ticket.
     let bytes = read_body(body).await;
     let mut allow = None;

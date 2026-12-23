@@ -1,11 +1,16 @@
 use crate::{
+    Scenario,
+    catalog::{Policy, Revision},
+    storage::Store,
+};
+use crate::{
     actions::{Collections, Failure, Records},
     engine::Reply,
     schema::Warning,
     webhook::{self, Notice},
     workflow::{self, Clock, Control, Job},
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, VecDeque},
     sync::{Arc, Mutex, Weak},
@@ -27,6 +32,8 @@ type Handle = Arc<Mutex<Option<Instance>>>;
 #[derive(Default)]
 pub(crate) struct Registry {
     handles: Mutex<Handles>,
+    store: Option<Arc<Store>>,
+    retention: Retention,
 }
 
 #[derive(Default)]
@@ -37,6 +44,11 @@ struct Handles {
 
 struct Instance {
     epoch: Instant,
+    offset: u64,
+    pinned: Option<Arc<Revision>>,
+    store: Option<Arc<Store>>,
+    retention: Retention,
+    reserved: Vec<(mpsc::OwnedPermit<Notice>, Notice)>,
     workers: Workers,
     scenario: String,
     id: u64,
@@ -48,6 +60,8 @@ struct Instance {
 
 #[derive(Serialize)]
 pub(crate) struct Summary {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    revision: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     workflow: Option<workflow::Status>,
     scenario: String,
@@ -66,9 +80,122 @@ pub(crate) struct Snapshot {
     history: VecDeque<Interaction>,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct Retention {
+    pub count: usize,
+    pub ttl_ms: Option<u64>,
+}
+
+impl Default for Retention {
+    fn default() -> Self {
+        Self {
+            count: MAX_HISTORY,
+            ttl_ms: None,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct StoredInstance {
+    generation: u64,
+    sequence: u64,
+    history: VecDeque<Interaction>,
+    records: crate::actions::Checkpoint,
+    pinned: Option<(u64, String)>,
+}
+
 impl Instance {
+    fn persist(&self, create: bool) -> Result<(), Failure> {
+        if let Some(store) = &self.store {
+            let state = StoredInstance {
+                generation: self.generation,
+                sequence: self.sequence,
+                history: self.history.clone(),
+                records: self.data.checkpoint()?,
+                pinned: self
+                    .pinned
+                    .as_ref()
+                    .map(|r| (r.revision, r.document.clone())),
+            };
+            let bytes = serde_json::to_vec(&state).map_err(|_| crate::storage::FAILED)?;
+            store.save(self.id, bytes, create)?;
+        }
+        Ok(())
+    }
+
+    fn prune(&mut self, now: u64) {
+        if let Some(ttl) = self.retention.ttl_ms {
+            self.history
+                .retain(|e| now.saturating_sub(e.timestamp_ms) < ttl);
+        }
+        while self.history.len() > self.retention.count {
+            self.history.pop_front();
+        }
+    }
+
+    fn marker(&self) -> (u64, u64, usize, Option<u64>) {
+        (
+            self.sequence,
+            self.generation,
+            self.history.len(),
+            self.data.flow.as_ref().map(|f| f.now),
+        )
+    }
+
+    // Business failures can still record attempts. Only a failed storage commit
+    // rolls the entire observation back, including due jobs and reserved sends.
+    fn transaction<T>(&mut self, action: impl FnOnce(&mut Self) -> T) -> Result<T, Failure> {
+        let marker = self.marker();
+        let prior = self
+            .store
+            .as_ref()
+            .map(|_| (self.data.clone(), self.history.clone()));
+        self.prune(timestamp());
+        let result = action(self);
+        if let Some((data, history)) = prior
+            && marker != self.marker()
+            && let Err(error) = self.persist(false)
+        {
+            self.sequence = marker.0;
+            self.generation = marker.1;
+            self.data = data;
+            self.history = history;
+            self.reserved.clear();
+            return Err(error);
+        }
+        for (permit, notice) in self.reserved.drain(..) {
+            permit.send(notice);
+        }
+        Ok(result)
+    }
+
+    fn new(
+        id: u64,
+        scenario: &str,
+        data: Records,
+        pinned: Option<Arc<Revision>>,
+        registry: &Registry,
+    ) -> Self {
+        Self {
+            workers: Workers::default(),
+            epoch: Instant::now(),
+            offset: 0,
+            scenario: scenario.into(),
+            id,
+            generation: 0,
+            data,
+            sequence: 0,
+            history: VecDeque::new(),
+            pinned,
+            retention: registry.retention,
+            store: registry.store.clone(),
+            reserved: Vec::new(),
+        }
+    }
+
     fn summary(&self) -> Summary {
         Summary {
+            revision: self.pinned.as_ref().map(|r| r.revision),
             workflow: self.data.flow.as_ref().map(|f| f.status()),
             scenario: self.scenario.clone(),
             id: self.id,
@@ -80,9 +207,9 @@ impl Instance {
     }
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct Interaction {
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     warnings: Vec<Warning>,
     #[serde(skip_serializing_if = "Option::is_none")]
     time_ms: Option<u64>,
@@ -95,10 +222,48 @@ pub(crate) struct Interaction {
     route: Option<String>,
     rule: Option<String>,
     status: u16,
-    outcome: &'static str,
+    outcome: String,
+}
+
+pub(crate) fn csv(history: VecDeque<Interaction>) -> Result<String, Failure> {
+    let mut output = String::from(
+        "correlation_id,instance_id,generation,sequence,timestamp_ms,time_ms,method,route,rule,status,outcome,warnings\r\n",
+    );
+    for e in history {
+        let warnings =
+            serde_json::to_string(&e.warnings).map_err(|_| Failure(500, "serialization_failed"))?;
+        let cells = [
+            e.correlation_id,
+            e.instance_id.to_string(),
+            e.generation.to_string(),
+            e.sequence.to_string(),
+            e.timestamp_ms.to_string(),
+            e.time_ms.map(|n| n.to_string()).unwrap_or_default(),
+            e.method,
+            e.route.unwrap_or_default(),
+            e.rule.unwrap_or_default(),
+            e.status.to_string(),
+            e.outcome,
+            warnings,
+        ];
+        for (index, cell) in cells.iter().enumerate() {
+            if index > 0 {
+                output.push(',');
+            }
+            output.push('"');
+            if cell.trim_start().starts_with(['=', '+', '-', '@']) {
+                output.push('\'');
+            }
+            output.push_str(&cell.replace('"', "\"\""));
+            output.push('"');
+        }
+        output.push_str("\r\n");
+    }
+    Ok(output)
 }
 
 pub(crate) struct Ticket {
+    pub pinned: Option<Arc<Revision>>,
     handle: Handle,
     generation: u64,
 }
@@ -127,22 +292,31 @@ fn current<T>(
     generation: u64,
     action: impl FnOnce(&mut Instance) -> T,
 ) -> Option<T> {
+    try_current(handle, generation, action)?.ok()
+}
+
+fn try_current<T>(
+    handle: &WeakHandle,
+    generation: u64,
+    action: impl FnOnce(&mut Instance) -> T,
+) -> Option<Result<T, Failure>> {
     let handle = handle.upgrade()?;
     let mut slot = handle.lock().ok()?;
     let instance = slot.as_mut().filter(|i| i.generation == generation)?;
-    Some(action(instance))
+    Some(instance.transaction(action))
 }
 
 async fn timer(handle: WeakHandle, generation: u64, wake: Arc<Notify>) {
     loop {
-        let Some(delay) = current(&handle, generation, |i| {
+        let Some(delay) = try_current(&handle, generation, |i| {
             i.sync_clock();
             let flow = i.data.flow.as_ref()?;
             Some(flow.deadline()?.saturating_sub(flow.now))
         }) else {
             return;
         };
-        match delay {
+        // A failed checkpoint leaves the job queued. Back off before retrying.
+        match delay.unwrap_or(Some(1000)) {
             None => wake.notified().await,
             Some(ms) => tokio::select! {
                 _=wake.notified()=>{},
@@ -154,7 +328,7 @@ async fn timer(handle: WeakHandle, generation: u64, wake: Arc<Notify>) {
 
 async fn deliveries(handle: WeakHandle, mut receiver: mpsc::Receiver<Notice>) {
     while let Some(notice) = receiver.recv().await {
-        if current(&handle, notice.generation, |_| ()).is_none() {
+        if try_current(&handle, notice.generation, |_| ()).is_none() {
             break;
         }
         let result = webhook::deliver(&notice).await;
@@ -186,6 +360,7 @@ impl Instance {
     fn start(&mut self, handle: &Handle) {
         self.workers = Workers::default();
         self.epoch = Instant::now();
+        self.offset = self.data.flow.as_ref().map_or(0, |f| f.now);
         let Some(flow) = &self.data.flow else { return };
         let workers = &mut self.workers;
         if flow.definition.clock == Clock::Real {
@@ -211,7 +386,10 @@ impl Instance {
             .as_ref()
             .is_some_and(|f| f.definition.clock == Clock::Real)
         {
-            self.advance(self.epoch.elapsed().as_millis() as u64);
+            self.advance(
+                self.offset
+                    .saturating_add(self.epoch.elapsed().as_millis() as u64),
+            );
         }
     }
 
@@ -258,10 +436,14 @@ impl Instance {
                 time_ms,
                 target: target.clone(),
             };
-            if let Some(sender) = &self.workers.sender
-                && let Err(error) = sender.try_send(notice)
-            {
-                self.delivery_result(&error.into_inner(), (503, "webhook_queue_full"));
+            if let Some(sender) = &self.workers.sender {
+                match sender.clone().try_reserve_owned() {
+                    Ok(permit) if self.store.is_some() => self.reserved.push((permit, notice)),
+                    Ok(permit) => {
+                        permit.send(notice);
+                    }
+                    Err(_) => self.delivery_result(&notice, (503, "webhook_queue_full")),
+                }
             }
         }
         Ok(())
@@ -285,7 +467,7 @@ impl Instance {
             return;
         };
         self.sequence = sequence;
-        if self.history.len() == MAX_HISTORY {
+        if self.history.len() == self.retention.count {
             self.history.pop_front();
         }
         self.history.push_back(Interaction {
@@ -300,30 +482,128 @@ impl Instance {
             route: entry.route.map(str::to_owned),
             rule: entry.rule.map(str::to_owned),
             status: entry.status,
-            outcome: entry.outcome,
+            outcome: entry.outcome.into(),
         });
     }
 }
 
 impl Registry {
+    pub fn persistent(&self) -> bool {
+        self.store.is_some()
+    }
+
+    pub fn memory(retention: Retention) -> Self {
+        Self {
+            retention,
+            ..Self::default()
+        }
+    }
+
+    pub fn recover(
+        default: &Scenario,
+        store: Arc<Store>,
+        retention: Retention,
+        policy: Policy,
+        state: crate::storage::Recovery,
+    ) -> Result<(Self, crate::catalog::Catalog), String> {
+        if state.instances.len() > MAX_INSTANCES {
+            return Err("too many stored instances".into());
+        }
+        let catalog = crate::catalog::Catalog::recover(
+            store.clone(),
+            policy,
+            state.last_revision,
+            state.catalog,
+        )?;
+        let mut registry = Self {
+            store: Some(store),
+            ..Self::memory(retention)
+        };
+        let mut live = BTreeMap::new();
+        for (id, bytes) in state.instances {
+            let saved: StoredInstance =
+                serde_json::from_slice(&bytes).map_err(|e| format!("instance {id}: {e}"))?;
+            let pinned = if let Some((revision, document)) = saved.pinned {
+                if revision == 0 || revision > state.last_revision {
+                    return Err("invalid instance revision".into());
+                }
+                Some(Arc::new(Revision {
+                    scenario: policy.compile(&document)?,
+                    revision,
+                    document,
+                }))
+            } else {
+                None
+            };
+            let scenario = pinned.as_ref().map_or(default, |r| &r.scenario);
+            let name = scenario.name.clone();
+            let seed = scenario.initial.clone().unwrap_or_default();
+            let data = seed.restore(saved.records, scenario.routes.len())?;
+            let mut instance = Instance::new(id, &name, data, pinned, &registry);
+            instance.generation = saved.generation;
+            instance.sequence = saved.sequence;
+            instance.history = saved.history;
+            let mut previous = 0;
+            if id == 0 || id > state.last_id || instance.history.len() > 1024 {
+                return Err("invalid stored instance".into());
+            }
+            for entry in &instance.history {
+                if entry.instance_id != id
+                    || entry.sequence <= previous
+                    || entry.sequence > instance.sequence
+                    || entry.generation > instance.generation
+                    || entry.correlation_id != format!("{}-{}", id, entry.sequence)
+                {
+                    return Err("invalid stored history".into());
+                }
+                previous = entry.sequence;
+            }
+            live.insert(id, Arc::new(Mutex::new(Some(instance))));
+        }
+        registry.handles = Mutex::new(Handles {
+            sequence: state.last_id,
+            live,
+        });
+        Ok((registry, catalog))
+    }
+
+    pub fn resume(&self) -> Result<(), String> {
+        let handles = self.handles.lock().map_err(|_| "registry unavailable")?;
+        for handle in handles.live.values() {
+            if let Some(i) = handle.lock().map_err(|_| "instance unavailable")?.as_mut() {
+                i.start(handle);
+            }
+        }
+        Ok(())
+    }
+
     pub fn create(&self, seed: &Records, scenario: &str) -> Result<Summary, Failure> {
-        let data = seed.clone();
+        self.create_bound(seed, scenario, None)
+    }
+
+    pub fn launch(&self, revision: Arc<Revision>) -> Result<Summary, Failure> {
+        let empty = Records::default();
+        self.create_bound(
+            revision.scenario.initial.as_ref().unwrap_or(&empty),
+            &revision.scenario.name,
+            Some(revision.clone()),
+        )
+    }
+
+    fn create_bound(
+        &self,
+        seed: &Records,
+        scenario: &str,
+        pinned: Option<Arc<Revision>>,
+    ) -> Result<Summary, Failure> {
         let mut handles = self.handles.lock().map_err(|_| UNAVAILABLE)?;
         if handles.live.len() >= MAX_INSTANCES {
             return Err(Failure(409, "instance_limit"));
         }
         let id = handles.sequence.checked_add(1).ok_or(EXHAUSTED)?;
+        let mut instance = Instance::new(id, scenario, seed.clone(), pinned, self);
+        instance.persist(true)?;
         handles.sequence = id;
-        let mut instance = Instance {
-            workers: Workers::default(),
-            epoch: Instant::now(),
-            scenario: scenario.into(),
-            id,
-            generation: 0,
-            data,
-            sequence: 0,
-            history: VecDeque::new(),
-        };
         let handle = Arc::new(Mutex::new(None));
         let result = instance.summary();
         {
@@ -353,8 +633,10 @@ impl Registry {
         let handle = self.handle(id)?;
         let mut slot = handle.lock().map_err(|_| UNAVAILABLE)?;
         let i = slot.as_mut().ok_or(NOT_FOUND)?;
-        i.sync_clock();
-        f(i)
+        i.transaction(|i| {
+            i.sync_clock();
+            f(i)
+        })?
     }
 
     pub fn list(&self) -> Result<Vec<Summary>, Failure> {
@@ -369,8 +651,10 @@ impl Registry {
         let mut result = Vec::new();
         for handle in handles {
             if let Some(instance) = handle.lock().map_err(|_| UNAVAILABLE)?.as_mut() {
-                instance.sync_clock();
-                result.push(instance.summary());
+                result.push(instance.transaction(|i| {
+                    i.sync_clock();
+                    i.summary()
+                })?);
             }
         }
         Ok(result)
@@ -403,12 +687,25 @@ impl Registry {
         })
     }
 
+    pub fn clear(&self, id: u64) -> Result<(), Failure> {
+        self.with(id, |i| {
+            i.history.clear();
+            Ok(())
+        })
+    }
+
     pub fn reset(&self, id: u64, seed: &Records) -> Result<Summary, Failure> {
         let handle = self.handle(id)?;
         let mut slot = handle.lock().map_err(|_| UNAVAILABLE)?;
         let i = slot.as_mut().ok_or(NOT_FOUND)?;
-        i.generation = i.generation.checked_add(1).ok_or(EXHAUSTED)?;
-        i.data = seed.clone();
+        let generation = i.generation.checked_add(1).ok_or(EXHAUSTED)?;
+        i.transaction(|i| {
+            i.generation = generation;
+            i.data = i.pinned.as_ref().map_or_else(
+                || seed.clone(),
+                |r| r.scenario.initial.clone().unwrap_or_default(),
+            );
+        })?;
         i.start(&handle);
         Ok(i.summary())
     }
@@ -416,11 +713,16 @@ impl Registry {
     pub fn delete(&self, id: u64) -> Result<(), Failure> {
         // Invalidate even handles already handed to a request still reading its body.
         let handle = self.handle(id)?;
-        handle
-            .lock()
-            .map_err(|_| UNAVAILABLE)?
-            .take()
-            .ok_or(NOT_FOUND)?;
+        {
+            let mut slot = handle.lock().map_err(|_| UNAVAILABLE)?;
+            if slot.is_none() {
+                return Err(NOT_FOUND);
+            }
+            if let Some(store) = &self.store {
+                store.delete(id)?;
+            }
+            slot.take();
+        }
         self.handles
             .lock()
             .map_err(|_| UNAVAILABLE)?
@@ -431,13 +733,16 @@ impl Registry {
 
     pub fn ticket(&self, id: u64) -> Result<Ticket, Failure> {
         let handle = self.handle(id)?;
-        let generation = handle
-            .lock()
-            .map_err(|_| UNAVAILABLE)?
-            .as_ref()
-            .ok_or(NOT_FOUND)?
-            .generation;
-        Ok(Ticket { handle, generation })
+        let (generation, pinned) = {
+            let slot = handle.lock().map_err(|_| UNAVAILABLE)?;
+            let instance = slot.as_ref().ok_or(NOT_FOUND)?;
+            (instance.generation, instance.pinned.clone())
+        };
+        Ok(Ticket {
+            handle,
+            generation,
+            pinned,
+        })
     }
 }
 
@@ -451,8 +756,10 @@ impl Ticket {
         if instance.generation != self.generation {
             return Err(Failure(409, "instance_reset"));
         }
-        instance.sync_clock();
-        action(instance)
+        instance.transaction(|instance| {
+            instance.sync_clock();
+            action(instance)
+        })?
     }
 
     pub fn control(self, input: Control) -> Result<Summary, Failure> {
@@ -625,7 +932,7 @@ mod tests {
             assert!(i.history.is_empty());
             schedule(i);
             i.advance(20);
-            let outcomes: Vec<_> = i.history.iter().map(|h| h.outcome).collect();
+            let outcomes: Vec<_> = i.history.iter().map(|h| h.outcome.as_str()).collect();
             assert_eq!(
                 outcomes,
                 ["condition_failed", "record_not_found", "applied", "applied"]
@@ -644,6 +951,174 @@ mod tests {
             ticket.control(Control::Advance { advance_ms: 10 }),
             Err(NOT_FOUND)
         ));
+    }
+
+    #[tokio::test]
+    async fn restored_real_timer_runs_from_checkpoint_without_polling() {
+        let config = include_str!("../examples/reporting-workflow.yaml")
+            .replace("clock: virtual", "clock: real");
+        let scenario = crate::load(&config).unwrap();
+        let mut seed = scenario.initial.clone().unwrap();
+        seed.store("reports", "x".into(), b"{}".to_vec()).unwrap();
+        let flow = seed.flow.as_mut().unwrap();
+        flow.now = 5000;
+        flow.schedule("technical", "x".into(), 10).unwrap();
+        let path = std::env::temp_dir().join(format!(
+            "bis-clock-{}-{}.sqlite",
+            std::process::id(),
+            timestamp()
+        ));
+        let open = || {
+            let (store, state) = Store::open(&path, &config, 2).unwrap();
+            Registry::recover(
+                &scenario,
+                Arc::new(store),
+                Retention::default(),
+                Policy::default(),
+                state,
+            )
+            .unwrap()
+            .0
+        };
+        let registry = open();
+        registry.create(&seed, "test").unwrap();
+        drop(registry);
+        let registry = open();
+        let handle = registry.handle(1).unwrap();
+        assert_eq!(
+            handle
+                .lock()
+                .unwrap()
+                .as_ref()
+                .unwrap()
+                .data
+                .flow
+                .as_ref()
+                .unwrap()
+                .now,
+            5000
+        );
+        registry.resume().unwrap();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if let Some(entry) = handle.lock().unwrap().as_ref().unwrap().history.front() {
+                    assert_eq!(entry.time_ms, Some(5010));
+                    assert_eq!(entry.outcome, "applied");
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap();
+        drop((registry, handle));
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[tokio::test]
+    async fn failed_commit_restores_jobs_history_and_webhook_capacity() {
+        let config = include_str!("../examples/reporting-workflow.yaml").replace(
+            "set: { technical: ACCEPTED }",
+            "set: { technical: ACCEPTED }\n      webhook: http://127.0.0.1:8123/test",
+        );
+        let scenario = crate::load(&config).unwrap();
+        let seed = scenario.initial.as_ref().unwrap();
+        let path = std::env::temp_dir().join(format!(
+            "bis-rollback-{}-{}.sqlite",
+            std::process::id(),
+            timestamp()
+        ));
+        let (store, state) = Store::open(&path, &config, 2).unwrap();
+        let store = Arc::new(store);
+        let (registry, catalog) = Registry::recover(
+            &scenario,
+            store.clone(),
+            Retention::default(),
+            Policy::default(),
+            state,
+        )
+        .unwrap();
+        store.read_only(true);
+        assert!(matches!(
+            registry.create(seed, "test"),
+            Err(crate::storage::FAILED)
+        ));
+        assert!(matches!(
+            catalog.save(crate::load(&config).unwrap(), config.clone(), 0),
+            Err(crate::storage::FAILED)
+        ));
+        assert!(catalog.list().unwrap().is_empty());
+        store.read_only(false);
+        assert_eq!(registry.create(seed, "test").unwrap().id, 1);
+        let handle = Arc::downgrade(&registry.handle(1).unwrap());
+        let (sender, mut receiver) = mpsc::channel(1);
+        current(&handle, 0, |i| {
+            i.workers.sender = Some(sender);
+            i.data.store("reports", "x".into(), b"{}".to_vec()).unwrap();
+            i.data
+                .flow
+                .as_mut()
+                .unwrap()
+                .schedule("technical", "x".into(), 1)
+                .unwrap();
+        })
+        .unwrap();
+        store.read_only(true);
+        assert!(matches!(
+            registry
+                .ticket(1)
+                .unwrap()
+                .control(Control::Advance { advance_ms: 1 }),
+            Err(crate::storage::FAILED)
+        ));
+        assert!(receiver.try_recv().is_err());
+        assert!(matches!(
+            registry.reset(1, seed),
+            Err(crate::storage::FAILED)
+        ));
+        assert!(matches!(registry.delete(1), Err(crate::storage::FAILED)));
+        let snapshot = registry.snapshot(1).unwrap();
+        assert_eq!(snapshot.summary.generation, 0);
+        assert!(snapshot.history.is_empty());
+        current(&handle, 0, |i| {
+            assert_eq!(i.data.flow.as_ref().unwrap().deadline(), Some(1));
+            assert_eq!(i.data.read("reports", "x").unwrap(), serde_json::json!({}));
+        })
+        .unwrap();
+        store.read_only(false);
+        registry
+            .ticket(1)
+            .unwrap()
+            .control(Control::Advance { advance_ms: 1 })
+            .unwrap();
+        assert_eq!(receiver.try_recv().unwrap().key, "x");
+        assert_eq!(registry.history(1).unwrap()[0].sequence, 1);
+        drop((registry, catalog, store));
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn retention_expires_at_the_exact_boundary() {
+        let registry = Registry::memory(Retention {
+            count: 2,
+            ttl_ms: Some(1000),
+        });
+        registry.create(&Records::default(), "test").unwrap();
+        let now = timestamp();
+        registry
+            .ticket(1)
+            .unwrap()
+            .commit(now, "GET", None, vec![], |_| (None, Err(NOT_FOUND)))
+            .err()
+            .unwrap();
+        let handle = registry.handle(1).unwrap();
+        let mut slot = handle.lock().unwrap();
+        let i = slot.as_mut().unwrap();
+        i.prune(now + 999);
+        assert_eq!(i.history.len(), 1);
+        i.prune(now + 1000);
+        assert!(i.history.is_empty());
+        assert_eq!(i.sequence, 1);
     }
 
     #[tokio::test]

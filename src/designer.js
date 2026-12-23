@@ -11,6 +11,7 @@ const templates = [
   ["webhook", "Workflow", "Local webhook", "Trigger a callback to a trusted loopback receiver."]
 ];
 let draft, routeIndex = 0, ruleIndex = 0, section = "routes", eventName;
+let saved, persistent;
 let dirty = false, download, openapi = false;
 
 function tag(name, text = "", style = "") {
@@ -87,14 +88,15 @@ async function operation(task) {
   finally { document.body.inert = false; }
 }
 
-async function api(path, body) {
+async function api(path, body, method = body === undefined ? "GET" : "POST") {
   if (body !== undefined && new TextEncoder().encode(body).length > limit) {
     throw new Error("Document exceeds 1 MiB.");
   }
-  const response = await fetch("/admin/v1/designer/" + path, {
-    method: body === undefined ? "GET" : "POST", body,
+  const response = await fetch(path.startsWith("/") ? path : "/admin/v1/designer/" + path, {
+    method, body,
     mode: "same-origin", cache: "no-store", signal: AbortSignal.timeout(20000)
   });
+  if (response.status === 204) return;
   const result = await response.json();
   if (!response.ok) throw new Error(result.message || result.error);
   return result;
@@ -113,13 +115,14 @@ function install(doc, unsaved = false) {
   if (dirty && !confirm("Replace your unsaved scenario?")) return;
   const next = parse(doc.document);
   next.schema_version = Number(next.schema_version.text);
+  saved = doc.revision ? { name: next.name, revision: doc.revision } : undefined;
   draft = next;
   routeIndex = ruleIndex = 0;
   section = "routes";
   eventName = undefined;
   dirty = unsaved;
   el("name").value = draft.name;
-  el("state").textContent = unsaved ? "New draft" : "Validated";
+  el("state").textContent = saved ? "Saved · r" + saved.revision : unsaved ? "New draft" : "Validated";
   library(false);
   render();
   notice(doc.warnings.join("\n"));
@@ -447,7 +450,51 @@ for (const [key, type, title, description] of templates) {
 for (const id of ["data", "workflow", "contract"]) {
   el(id).onclick = () => { section = id; render(); };
 }
-el("library").onclick = () => library(true);
+const catalog = "/admin/v1/scenarios";
+async function listSaved() {
+  const workspace = await api("/admin/v1/workspace");
+  persistent = workspace.persistent;
+  el("mode").textContent = persistent ? "SQLite workspace" : "In memory · cleared on server exit";
+  const entries = await api(catalog);
+  el("saved").hidden = !entries.length;
+  el("catalog").replaceChildren(...entries.map(({ name, revision }) => {
+    const path = catalog + "/" + name;
+    const open = duplicate => operation(async () => {
+      const doc = await api(path);
+      if (doc.revision !== revision) throw new Error("Scenario changed. Reopen the library.");
+      if (duplicate) {
+        const copy = parse(doc.document);
+        copy.name = name.slice(0, 59) + "-copy";
+        install({ document: encode(copy), warnings: doc.warnings }, true);
+      } else install(doc);
+    });
+    const remove = () => operation(async () => {
+      if (!confirm("Delete " + name + " from the catalog? Existing instances keep their revision.")) return;
+      await api(path + "/" + revision, undefined, "DELETE");
+      await listSaved();
+    });
+    return group("row", tag("strong", name + " · r" + revision),
+      button("Edit", () => open(false)), button("Duplicate", () => open(true)), button("Delete", remove, "danger"));
+  }));
+}
+
+async function storeDraft(launch) {
+  const result = await api("validate", encode(draft));
+  if (result.warnings.length && !confirm(result.warnings.join("\n") + "\nSave anyway?")) return;
+  const expected = saved?.name === draft.name ? saved.revision : 0;
+  saved = await api(catalog + "/" + draft.name + "/" + expected, result.document, "PUT");
+  dirty = false;
+  el("state").textContent = "Saved · r" + saved.revision;
+  notice(persistent ? "Saved to the local database." : "Saved in memory. Export a copy before the server stops.");
+  if (launch) {
+    const instance = await api("/admin/v1/instances", JSON.stringify({ scenario: saved.name, revision: saved.revision }));
+    location.assign("/dashboard?instance=" + instance.id);
+  }
+}
+
+el("store").onclick = () => operation(() => storeDraft(false));
+el("launch").onclick = () => operation(() => storeDraft(true));
+el("library").onclick = () => { library(true); operation(listSaved); };
 el("resume").onclick = () => library(false);
 el("blank").onclick = blank;
 el("add-route").onclick = () => change(() => {
@@ -474,3 +521,4 @@ window.addEventListener("beforeunload", event => {
   if (dirty) { event.preventDefault(); event.returnValue = true; }
 });
 library(true);
+operation(listSaved);

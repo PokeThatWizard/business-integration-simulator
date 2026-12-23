@@ -87,7 +87,15 @@ pub(crate) struct Status {
     pending: usize,
 }
 
-#[derive(Clone)]
+#[derive(Serialize, Deserialize)]
+pub(crate) struct Checkpoint {
+    now: u64,
+    sequence: u64,
+    queue: Vec<((u64, u64), Job)>,
+    counts: BTreeMap<usize, u64>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct Job {
     pub event: String,
     pub key: String,
@@ -101,6 +109,42 @@ pub(crate) enum Control {
 }
 
 impl Flow {
+    pub fn checkpoint(&self) -> Checkpoint {
+        Checkpoint {
+            now: self.now,
+            sequence: self.sequence,
+            counts: self.counts.clone(),
+            queue: self
+                .queue
+                .iter()
+                .map(|(key, job)| (*key, job.clone()))
+                .collect(),
+        }
+    }
+
+    pub fn restore(&mut self, saved: Checkpoint, routes: usize) -> Result<(), String> {
+        if saved.queue.len() > MAX_PENDING || saved.counts.keys().any(|index| *index >= routes) {
+            return Err("invalid saved workflow bounds".into());
+        }
+        let mut ids = std::collections::BTreeSet::new();
+        for ((due, order), job) in saved.queue {
+            if due <= saved.now
+                || order == 0
+                || order > saved.sequence
+                || !ids.insert(order)
+                || !valid_key(&job.key)
+                || !self.definition.events.contains_key(&job.event)
+            {
+                return Err("invalid pending event".into());
+            }
+            self.queue.insert((due, order), job);
+        }
+        self.now = saved.now;
+        self.sequence = saved.sequence;
+        self.counts = saved.counts;
+        Ok(())
+    }
+
     pub fn new(definition: Definition, seed: &Records) -> Result<Self, String> {
         if !(1..=128).contains(&definition.events.len()) {
             return Err("workflow.events requires 1–128 entries".into());

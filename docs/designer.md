@@ -28,6 +28,12 @@ Run the [dashboard](../README.md#try-the-dashboard) with a schema 2 or 3 file an
 
 Use synthetic data in a trusted environment. Files are sent to the simulator for validation. No drafts are stored on the server. Closing or reloading the tab discards browser edits. The designer has no access to the launch file, external contract override or strict-mode options. Reapply any runtime flags when starting an export. JSON preserves supported values and list order. YAML comments, formatting and mapping presentation are not preserved.
 
+## Save and run
+
+Choose **Save** for a new [catalog revision](workspace.md#catalog-api) or **Save & run** to save and launch it. If launch fails, the save may already have succeeded. Check the library before retrying. The editor indicates whether saves survive server exit. Export a file for a portable copy.
+
+Use **New or import** to reopen a saved scenario with **Edit**, start a renamed copy with **Duplicate** or **Delete** the entry. Changing the name saves a new entry. A conflicting name or stale edit cannot overwrite another save. Reopen the current version or choose a distinct name. Existing instances keep their original definitions, including through reset.
+
 ## Designer API
 
 These endpoints require the opt-in dashboard. Send the UTF-8 document as the entire request body. No filenames or paths are accepted. Success returns 200 with a JSON object containing `document` (the complete runnable JSON **string**) and `warnings` (an array of strings). Save the decoded string directly to preserve numeric precision.

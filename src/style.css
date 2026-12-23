@@ -79,3 +79,19 @@ td p { color: #924509; background: #fff3da; margin-top: 5px; padding: 2px 7px; b
 .designer-link { margin-left: auto; font-size: 14px; font-weight: 600; color: var(--purple); text-decoration: none }
 .designer-link:hover { text-decoration: underline }
 @media (max-width: 640px) { header { flex-wrap: wrap } .designer-link { order: 3; width: 100% } }
+
+.launch { margin-top: 24px; color: #b7c1da }
+.launch select { width: 100%; color: #192139; margin-top: 6px }
+aside #create { margin: 10px 0 24px }
+.history-tools { flex-wrap: wrap; margin: 16px 0; font-size: 14px }
+.history-tools input { flex: 1 1 220px; min-width: 0 }
+.history-tools a { color: var(--purple); font-weight: 600 }
+
+
+@media (max-width: 800px) {
+  .brand { grid-column: 1/-1 }
+  .launch { min-width: 0; margin: 0 }
+  .launch select { max-width: 100% }
+  aside #create { margin: 0; align-self: end }
+  aside { grid-template-columns: minmax(0,1fr) auto }
+}
