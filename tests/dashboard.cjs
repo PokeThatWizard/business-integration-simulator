@@ -81,6 +81,7 @@ async function main() {
     browser = await chromium.launch({ channel: process.platform === "win32" ? "msedge" : "chrome" });
     await verify(browser, origin);
     await require("./designer.cjs")(browser, origin, resolve(binary));
+    await require("./workspace.cjs")(browser, resolve(binary));
     console.log("Dashboard and API parity verified");
   } finally {
     server.kill();

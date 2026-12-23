@@ -11,8 +11,8 @@ function node(tag, text) {
   return item;
 }
 
-async function request(path, method = "GET", data) {
-  const response = await fetch(endpoint + path, {
+async function request(path, method = "GET", data, base = endpoint) {
+  const response = await fetch(base + path, {
     method, cache: "no-store", mode: "same-origin", signal: AbortSignal.timeout(15000),
     headers: data ? { "Content-Type": "application/json" } : {},
     body: JSON.stringify(data)
@@ -49,10 +49,18 @@ function showTargets(previous) {
     : "No manual events configured.";
 }
 
+function scenarioLabel(summary) {
+  return summary.scenario + (summary.revision ? " · r" + summary.revision : "");
+}
+
 function showHistory(history) {
-  el("retained").textContent = history.length + " retained · newest first";
-  el("nohistory").hidden = history.length > 0;
-  el("entries").replaceChildren(...history.slice().reverse().map(entry => {
+  const filter = el("filter").value.trim().toLowerCase();
+  const matches = history.filter(e => !filter || [e.method, e.route, e.rule, e.status, e.outcome, e.correlation_id,
+    "generation " + e.generation, JSON.stringify(e.warnings)].join(" ").toLowerCase().includes(filter));
+  el("nohistory").textContent = filter ? "No matching interactions." : "Send a request to the instance URL, then refresh to see activity.";
+  el("retained").textContent = (filter ? matches.length + " of " : "") + history.length + " retained · newest first";
+  el("nohistory").hidden = matches.length > 0;
+  el("entries").replaceChildren(...matches.reverse().map(entry => {
     const row = node("tr", "");
     const status = node("span", entry.status);
     if (entry.status >= 400) status.className = "bad";
@@ -75,7 +83,11 @@ function showSnapshot(snapshot) {
     current.summary.generation === summary.generation;
   const previous = id => same ? el(id).value : undefined;
   current = snapshot;
-  el("scenario").textContent = summary.scenario;
+  el("scenario").textContent = scenarioLabel(summary);
+  if (!same) el("filter").value = "";
+  for (const format of ["csv", "json"]) {
+    el(format).href = endpoint + "/" + summary.id + "/interactions." + format;
+  }
   el("title").textContent = "Instance #" + summary.id;
   el("base").textContent = location.origin + summary.base_path;
   const metrics = [["Generation", summary.generation], ["Records", summary.records],
@@ -105,12 +117,19 @@ function message(text, error = false) {
 }
 
 async function refresh(id) {
+  const workspace = await request("/admin/v1/workspace", "GET", undefined, "");
+  el("mode").textContent = workspace.persistent ? "SQLite workspace" : "In memory · cleared on exit";
+  const catalog = await request("/admin/v1/scenarios", "GET", undefined, "");
+  const previous = el("catalog").value;
+  el("catalog").replaceChildren(new Option(workspace.startup + " · startup", ""),
+    ...catalog.map(s => new Option(scenarioLabel(s), JSON.stringify({ scenario: s.name, revision: s.revision }))));
+  if ([...el("catalog").options].some(o => o.value === previous)) el("catalog").value = previous;
   const instances = await request("");
   if (id == null) id = instances[0]?.id;
   el("total").textContent = instances.length;
   el("instances").replaceChildren(...instances.map(summary => {
     const button = node("button", "Instance #" + summary.id);
-    button.append(node("small", summary.scenario));
+    button.append(node("small", scenarioLabel(summary)));
     if (summary.id === id) button.setAttribute("aria-current", "true");
     button.onclick = () => run(() => summary.id);
     return button;
@@ -144,7 +163,10 @@ async function run(action) {
   }
 }
 
-el("create").onclick = el("start").onclick = () => run(async () => (await request("", "POST")).id);
+el("create").onclick = el("start").onclick = () => run(async () => {
+  const selection = el("catalog").value;
+  return (await request("", "POST", selection ? JSON.parse(selection) : undefined)).id;
+});
 el("refresh").onclick = () => run(() => current?.summary.id);
 el("collection").onchange = () => showKeys();
 el("key").onchange = showValue;
@@ -167,7 +189,7 @@ function mutate(path, method, data) {
       message(error.message + ". Check the refreshed state before trying again.", true);
       return id;
     }
-    return method === "DELETE" ? null : id;
+    return method === "DELETE" && !path ? null : id;
   });
 }
 
@@ -187,4 +209,8 @@ el("trigger").onsubmit = event => {
   event.preventDefault();
   mutate("/controls", "POST", { trigger: el("event").value, key: el("target").value });
 };
-run(() => null);
+el("filter").oninput = () => showHistory(current.history);
+el("clear").onclick = () => {
+  if (confirm("Clear all retained interactions for " + el("title").textContent + "?")) mutate("/interactions", "DELETE");
+};
+run(() => Number(new URLSearchParams(location.search).get("instance")) || null);

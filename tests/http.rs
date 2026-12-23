@@ -30,6 +30,9 @@ mod dashboard;
 #[path = "support/designer.rs"]
 mod designer;
 
+#[path = "support/workspace.rs"]
+mod workspace;
+
 struct Server(Child, SocketAddr);
 
 impl Drop for Server {

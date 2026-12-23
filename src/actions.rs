@@ -52,7 +52,58 @@ const LIMIT: Failure = Failure(507, "instance_capacity");
 const INVALID: Failure = Failure(422, "invalid_record_key");
 const TOO_LARGE: Failure = Failure(422, "expanded_json_limit");
 
+#[derive(serde::Serialize, Deserialize)]
+pub(crate) struct Checkpoint {
+    collections: BTreeMap<String, BTreeMap<String, String>>,
+    sequence: u64,
+    flow: Option<crate::workflow::Checkpoint>,
+}
+
 impl Records {
+    pub fn checkpoint(&self) -> Result<Checkpoint, Failure> {
+        let mut collections = BTreeMap::new();
+        for (name, items) in &self.collections {
+            let mut rows = BTreeMap::new();
+            for (key, value) in items {
+                let text = std::str::from_utf8(value).map_err(|_| crate::storage::FAILED)?;
+                rows.insert(key.clone(), text.to_owned());
+            }
+            collections.insert(name.clone(), rows);
+        }
+        Ok(Checkpoint {
+            collections,
+            sequence: self.sequence,
+            flow: self.flow.as_ref().map(|f| f.checkpoint()),
+        })
+    }
+
+    pub fn restore(&self, saved: Checkpoint, routes: usize) -> Result<Self, String> {
+        if saved.collections.keys().ne(self.collections.keys()) {
+            return Err("incompatible stored collections".into());
+        }
+        let mut data = Records {
+            sequence: saved.sequence,
+            flow: self.flow.clone(),
+            ..Records::default()
+        };
+        match (&mut data.flow, saved.flow) {
+            (Some(flow), Some(state)) => flow.restore(state, routes)?,
+            (None, None) => {}
+            _ => return Err("incompatible stored workflow".into()),
+        }
+        for (name, items) in saved.collections {
+            data.collections.insert(name.clone(), Collection::new());
+            for (key, text) in items {
+                if !valid_key(&key) || serde_json::from_str::<Value>(&text).is_err() {
+                    return Err("invalid stored record".into());
+                }
+                data.store(&name, key, text.into_bytes())
+                    .map_err(|e| e.1.to_string())?;
+            }
+        }
+        Ok(data)
+    }
+
     pub fn snapshot(&self) -> Collections {
         self.collections
             .iter()

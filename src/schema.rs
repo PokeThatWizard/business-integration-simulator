@@ -47,10 +47,10 @@ pub(crate) fn identifier(name: &str) -> Result<(), String> {
     Ok(())
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, Serialize, serde::Deserialize)]
 pub(crate) struct Warning {
     location: String,
-    code: &'static str,
+    code: String,
 }
 
 #[derive(Default)]
@@ -64,7 +64,7 @@ impl Findings {
         if self.warnings.len() < MAX_WARNINGS {
             self.warnings.push(Warning {
                 location: location.into(),
-                code,
+                code: code.into(),
             });
         }
     }
@@ -398,7 +398,7 @@ mod tests {
         let bad = check(&json!([{"label":"long","flag":0},{"size":3}]));
         assert_eq!(
             bad.iter()
-                .map(|w| (w.location.as_str(), w.code))
+                .map(|w| (w.location.as_str(), w.code.as_str()))
                 .collect::<Vec<_>>(),
             [
                 ("body[0].flag", "type"),

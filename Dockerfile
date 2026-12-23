@@ -16,6 +16,7 @@ COPY examples/reporting-workflow.yaml /etc/bis/workflow.yaml
 COPY LICENSE /usr/share/doc/bis/LICENSE
 COPY examples/reporting.yaml /etc/bis/scenario.yaml
 COPY examples/reporting-stateful.yaml /etc/bis/stateful.yaml
+RUN mkdir -p /var/lib/bis && chown 10001:10001 /var/lib/bis
 USER 10001:10001
 EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/bis", "--bind", "0.0.0.0"]

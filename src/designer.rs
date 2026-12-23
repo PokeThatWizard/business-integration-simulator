@@ -5,7 +5,7 @@ use serde::Serialize;
 #[derive(Serialize)]
 pub(crate) struct Document {
     // Send JSON text so the browser can retain exact numeric tokens.
-    document: String,
+    pub document: String,
     warnings: Vec<String>,
 }
 

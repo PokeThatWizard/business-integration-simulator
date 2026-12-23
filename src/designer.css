@@ -80,3 +80,9 @@ input[type=checkbox] { width: 22px; accent-color: var(--purple) }
 }
 #workspace { overflow-wrap: anywhere }
 #panel .block button { max-width: 100% }
+
+#catalog .row { gap: 8px; flex-wrap: wrap; background: white; padding: 12px; border-bottom: 1px solid var(--line) }
+#catalog strong { margin-right: auto; overflow-wrap: anywhere }
+#saved { margin: 0 0 24px }
+#saved h2 { margin-bottom: 8px }
+.project { flex-wrap: wrap }

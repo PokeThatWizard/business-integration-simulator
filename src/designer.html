@@ -35,15 +35,17 @@
         </select>
         <button id="blank" class="primary">＋ New scenario</button>
       </div>
+      <section id="saved" hidden><h2>Saved scenarios</h2><div id="catalog"></div></section>
       <h2>Start from a template</h2>
       <div id="templates"></div>
-      <p class="note">Use synthetic data only. Files go to this simulator for validation. Export your work before leaving.</p>
+      <p class="note">Use synthetic data only. Files go to this simulator for validation. Export a copy to keep your work when running without a database.</p>
       <button id="resume" hidden>← Resume draft</button>
     </section>
     <section id="workspace" hidden>
       <div class="row project">
         <label>Scenario name<input id="name" maxlength="64"></label>
-        <span id="kind"></span><span id="state"></span>
+        <span id="kind"></span><span class="note" id="mode"></span><span id="state"></span>
+        <button id="store">Save</button><button id="launch" class="primary">Save &amp; run</button>
       </div>
       <div class="layout">
         <article class="rail">
