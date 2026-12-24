@@ -1,0 +1,13 @@
+{
+  "poster": {"artwork": "poster-red", "quantity": 1},
+  "flyer": {"artwork": "Flyer / caf\u00e9 \u2605", "quantity": 50},
+  "card": {"artwork": "gift-card", "quantity": 17},
+  "invalid": [
+    [{"artwork": "poster-red", "quantity": 0}, "", "body.quantity", "minimum"],
+    [{"artwork": "poster-red", "quantity": 51}, "?inspection=smudge", "body.quantity", "maximum"],
+    [{"artwork": "poster-red", "quantity": 3}, "?inspection=dust", "query.inspection", "enum"],
+    [{"artwork": "", "quantity": 3}, "", "body.artwork", "minimum"],
+    [{"artwork": "poster-red", "quantity": 3, "rush": true}, "", "body", "additional_property"],
+    [{"artwork": "poster-red"}, "", "body.quantity", "required"]
+  ]
+}

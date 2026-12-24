@@ -1,0 +1,64 @@
+schema_version: 3
+name: meadow-print
+# Supply the original proofs.openapi.yaml with --openapi and --strict.
+validate_responses: true
+initial_data:
+  proofs: {}
+
+workflow:
+  clock: virtual
+  events:
+    check:
+      collection: proofs
+      when: { phase: QUEUED }
+      set: { phase: CHECKING }
+    approve:
+      collection: proofs
+      when: { phase: CHECKING }
+      set: { phase: READY }
+    revise:
+      collection: proofs
+      when: { phase: CHECKING }
+      set: { phase: REWORK }
+
+routes:
+  - method: POST
+    path: /proofs
+    rules:
+      - name: smudged
+        priority: 10
+        when: { query: { inspection: smudge } }
+        actions:
+          - generate_id: { as: job }
+          - store:
+              collection: proofs
+              key: "${vars.job}"
+              value:
+                job: "${vars.job}"
+                order: "${request.body}"
+                phase: QUEUED
+          - schedule: { event: check, key: "${vars.job}", after_ms: 1250 }
+          - schedule: { event: revise, key: "${vars.job}", after_ms: 4000 }
+          - respond: { status: 202, json: { job: "${vars.job}" } }
+      # Strict validation leaves only an absent inspection or an explicit clean.
+      - name: standard
+        actions:
+          - generate_id: { as: job }
+          - store:
+              collection: proofs
+              key: "${vars.job}"
+              value:
+                job: "${vars.job}"
+                order: "${request.body}"
+                phase: QUEUED
+          - schedule: { event: check, key: "${vars.job}", after_ms: 1250 }
+          - schedule: { event: approve, key: "${vars.job}", after_ms: 4000 }
+          - respond: { status: 202, json: { job: "${vars.job}" } }
+
+  - method: GET
+    path: /proofs/{job}
+    rules:
+      - name: lookup
+        actions:
+          - retrieve: { collection: proofs, key: "${request.path.job}", as: proof }
+          - respond: { status: 200, json: "${vars.proof}" }

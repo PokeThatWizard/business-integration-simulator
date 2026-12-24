@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Added the [Meadow Print authoring trial](experiments/ai-01-1/README.md), its reusable proofing simulation and independent checks. Six requirements passed and one retry policy remains open.
+- Adopted [reproducibility requirements for agent-authored scenarios](ENGINEERING_STRATEGY.md#agent-authored-scenarios) and prioritized [autonomous setup from business requirements and OpenAPI](docs/ai-01-1.md) on the independent AI roadmap.
+- Documented the independent [AI-01 feasibility study](docs/ai-01.md) and added a [direct HTTP experiment](scripts/ai01_baseline.py) for reporting, retry diagnosis, retained evidence and access checks. Simulator behavior is unchanged.
+
 ## [1.0.0](docs/releases/v1.0.0.md) — 2026-12-24
 
 - Defined [1.x compatibility and migration](docs/compatibility.md). Replayed a v0.9 SQLite checkpoint. Existing configuration schemas remain supported.

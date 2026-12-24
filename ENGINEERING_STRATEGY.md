@@ -113,6 +113,22 @@ For each layer, include meaningful success and failure cases. Test the public co
 
 Property-based and simulation testing are valuable for discovering interactions a fixed example may miss. They do not establish that all possible bugs have been eliminated. Clear designs, code review, ordinary regression tests and inspection of failures remain necessary.
 
+### Agent-authored scenarios
+
+Every AI-generated simulation must be understandable, executable, version-controlled and reproducible without the agent that created it. Apply these rules to generated scenarios and later edits.
+
+1. **Trace each behavior to a requirement.** Use OpenAPI for the interface and the business case for state changes, timing and outcomes. Separate stated rules from assumptions. Surface conflicting or missing requirements that change a verdict. Do not silently invent a rule or discard an unsupported constraint.
+2. **Keep decisions in BIS.** The agent translates requirements into declarative configuration and coordinates public interfaces. BIS validates the configuration and owns matching, state, ordering and time. Keep model calls and generated orchestration code outside the decision core.
+3. **Check behavior independently.** Define expected results from the requirements before generating the scenario. Use a separate client to send requests and observe delivered results. Cross-check interactions with BIS evidence. A valid configuration alone cannot demonstrate business correctness.
+4. **Preserve a portable test.** Version the reviewed scenario, synthetic fixtures, contract or reproducible reference, verification plans, requirement mapping, tool versions and exact replay commands together. Exclude secrets, private data, workspace-specific IDs and dependencies on chat history. Review generated scripts before execution.
+5. **Prove replay from a clean checkout.** Start fresh instances, replay the ordered inputs and clock advances without an agent, MCP server or Code Mode, and check the same expected outcomes. Include a deliberately wrong expectation to demonstrate failure detection. Record any external dependencies and limits on reproducibility.
+
+The [AI-01.1 experiment](docs/ai-01-1.md) applies these rules to an unseen business case. AI tooling remains optional for both development and deployment.
+
+### Agent-assisted investigation
+
+When evaluating an agent, compare its conclusions with independent client observations and the same ordered inputs over direct HTTP. Record the instance, pinned revision when available, generation and exclusive starting sequence. Reset preserves earlier history. A successful HTTP status alone cannot establish that the current run passed. The [AI-01 study](docs/ai-01.md#two-traps-for-a-verifier) demonstrates both pitfalls. Preserve minimized failures in tests runnable without AI. Agent experiments remain independent of release checks.
+
 ### Example: reset during asynchronous processing
 
 1. Start an instance from a known reporting scenario and submit a report.

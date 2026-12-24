@@ -1,0 +1,6 @@
+{
+  "expectations": [
+    {"generation":0, "method":"POST", "route":"/proofs", "rule":"standard", "status":202, "outcome":"respond"},
+    {"generation":0, "method":"GET", "route":"/proofs/{job}", "rule":"lookup", "status":200, "outcome":"respond", "count":7}
+  ]
+}
