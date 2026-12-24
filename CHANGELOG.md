@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.9.0](docs/releases/v0.9.0.md) — 2026-12-24
+
+- Added [shared workspaces](docs/shared.md) with generated simulator keys, four roles, owner controls, reader grants, usage, audit history, rate and concurrency limits, expiring instances and a Compose deployment.
+- Added a synthetic authentication template for Basic, API-key, bearer, expiry, refresh and denied operations. Simulator credentials stay separate.
+- Added named HTTPS receivers, pinned connections, configurable payloads and receiver credentials, bounded retries and manual redelivery. Local mode and loopback webhooks retain their existing defaults.
+
 ## [0.8.0](docs/releases/v0.8.0.md) — 2026-12-23
 
 - Added up to eight named path captures on managed routes. The most specific route wins regardless of declaration order. Formerly rejected literal overlaps can now load. Ambiguous ties still fail.

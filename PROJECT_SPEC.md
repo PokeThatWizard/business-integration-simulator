@@ -1,11 +1,11 @@
 # Business Integration Simulator — Project Specification
 
 **Planning baseline:** 2026-12-19  
-**Status:** [v0.8.0](docs/releases/v0.8.0.md) adds [HTTP verification](docs/verification.md), named path parameters, response faults and optional OpenAPI response checks to [local workspaces](docs/workspace.md). It supports local OpenAPI import and request validation alongside timed workflows, isolated instances and static responses. Later milestones remain planned.
+**Status:** [v0.9.0](docs/releases/v0.9.0.md) adds [shared workspaces](docs/shared.md), simulated authentication and approved HTTPS callbacks to [local workspaces](docs/workspace.md). It supports local OpenAPI import and request validation alongside timed workflows, isolated instances and static responses. Later milestones remain planned.
 
 **Project identity:** Independent Rust open-source simulator. ETRM is the initial reference domain, not a dependency of the engine.
 
-The [v0.8 design and acceptance plan](docs/v0.8-design.md) records the agreed scope and the verification cases. The [configuration reference](docs/configuration.md) defines supported matching semantics. The [contribution workflow](docs/contributing.md) describes the repository and release process.
+The [v0.9 design and acceptance plan](docs/v0.9-design.md) records the agreed scope and the verification cases. The [configuration reference](docs/configuration.md) defines supported matching semantics. The [contribution workflow](docs/contributing.md) describes the repository and release process.
 
 ## 1. Purpose
 
@@ -49,7 +49,7 @@ The primary user may be a developer, QA engineer or business analyst. The first 
 - The simulator provides the external behavior needed by a test. It is not expected to reproduce every feature or business rule of a real third-party application.
 - Verification of internal integrator state and business outcomes belongs to the test harness or the tester. The simulator verifies ordered HTTP interactions against the retained evidence.
 - The engine must remain domain-independent; ETRM entities and regulatory reporting rules belong in example configurations.
-- Authentication scenarios may be composed from general endpoint, header and state capabilities. Dedicated authentication helpers are deferred.
+- Authentication scenarios may be composed from general endpoint, header and state capabilities. The [authentication template](examples/authentication.yaml) models these flows.
 - Live third-party proxying, proprietary integration templates and a complete general-purpose application runtime are outside the initial scope.
 
 ## 3. Reference workflow: regulatory trade reporting
@@ -168,7 +168,7 @@ Every instance owns its data, counters, runtime settings, scheduled events and h
 
 Reset restores the original configured data, counters and controls. Pending events and webhook actions from the previous run must be canceled or prevented from mutating reset state. Deletion releases the instance's resources and prevents further dispatch.
 
-In managed instances, reset increments the instance generation and preserves retained interactions across generations. Deletion drops the data and history. The [stateful runtime](docs/architecture.md#instance-and-transaction-boundaries) serializes commits per instance. Late requests cannot cross reset or deletion. The [roadmap](#planned-milestones) targets shared deployments in v0.9.
+In managed instances, reset increments the instance generation and preserves retained interactions across generations. Deletion drops the data and history. The [stateful runtime](docs/architecture.md#instance-and-transaction-boundaries) serializes commits per instance. Late requests cannot cross reset or deletion. [Shared mode](docs/shared.md) checks ownership for every simulated request.
 
 Within an instance the commit lock defines execution order. Each request's writes, ID allocation and scheduled events commit together after successful response preparation. Requests in different instances do not share mutation locks. The [workflow runtime](docs/architecture.md#workflow-execution) orders due events by deadline and insertion sequence.
 
@@ -190,7 +190,7 @@ Failure behaviors include HTTP errors, delayed responses, absent receipts, dupli
 
 Use in-memory storage by default. The [workspace](docs/workspace.md) optionally commits instance snapshots and the scenario catalog to SQLite. Each instance pins its definition at launch. Recovery preserves pending work and resumes from the last committed clock value. Keep storage outside the decision core.
 
-History should include a correlation identifier, timestamp, instance and reset generation, request metadata, selected rule, response or action result, and applicable warnings. Schema 3 records event outcomes and local HTTP webhook attempts in the same bounded history. Local history defaults to the latest 256 entries without raw bodies, query strings or headers. Set a count and optional age limit. Filter, clear or export retained interactions as JSON or CSV per instance. Shared deployment needs a separate retention and access policy.
+History should include a correlation identifier, timestamp, instance and reset generation, request metadata, selected rule, response or action result, and applicable warnings. Schema 3 records event outcomes and local HTTP or approved HTTPS webhook attempts in the same bounded history. Local history defaults to the latest 256 entries without raw bodies, query strings or headers. Set a count and optional age limit. Filter, clear or export retained interactions as JSON or CSV per instance. Shared mode adds per-account limits, fixed instance expiration and a separate bounded audit history.
 
 ### 5.6 Contract import and validation
 
@@ -200,9 +200,9 @@ Schemas 2 and 3 support optional request checks on configured routes. By default
 
 ### 5.7 Deployment and extensions
 
-v0.8 offers [Windows and Linux x86-64 archives](README.md#download-a-binary), an [optional embedded dashboard](docs/management-api.md#dashboard-inspection) and a Linux container image for local and CI use. Both execute the same validated scenario. The Docker image includes static, stateful, timed and imported synthetic scenarios and accepts a read-only configuration mount. The image supports a writable named volume with a read-only root filesystem. The simulator targets local development, disposable CI runs and eventually shared environments.
+v0.9 offers [Windows and Linux x86-64 archives](README.md#download-a-binary), an [optional embedded dashboard](docs/management-api.md#dashboard-inspection) and a Linux container image for local and CI use. Both execute the same validated scenario. The Docker image includes static, stateful, timed and imported synthetic scenarios and accepts a read-only configuration mount. The image supports a writable named volume with a read-only root filesystem. The simulator targets local development, disposable CI runs and single-process shared environments.
 
-For shared deployment, management access, instance authorization, resource limits and log retention require explicit decisions. Configured mock authentication is different from protecting the management API itself.
+For shared deployment, a separate [operator policy](docs/shared.md#account-policy) specifies accounts, roles, resource limits and permitted destinations. Configured mock authentication is different from protecting the management API itself.
 
 Protocol adapters and custom script execution, if introduced, connect to the common event/action engine and its instance boundaries. The core will not depend on proprietary ETRM interfaces.
 
@@ -226,7 +226,7 @@ The [runnable reporting workflow](examples/reporting-workflow.yaml) replaces the
 
 ### Released milestones
 
-The current release is [v0.8.0](docs/releases/v0.8.0.md). The Cargo package is `business-integration-simulator` and the executable is `bis`. The [Docker build](README.md#docker) and [reporting workflow](README.md#try-a-reporting-workflow) are available today.
+The current release is [v0.9.0](docs/releases/v0.9.0.md). The Cargo package is `business-integration-simulator` and the executable is `bis`. The [Docker build](README.md#docker) and [reporting workflow](README.md#try-a-reporting-workflow) are available today.
 
 | Version | Deliverable | Acceptance criteria |
 |---|---|---|
@@ -238,6 +238,7 @@ The current release is [v0.8.0](docs/releases/v0.8.0.md). The Cargo package is `
 | v0.6 | Visual scenario editor, workflow designer and reusable templates | A tester can start from a template or file, edit endpoints, rules and scheduled events, validate and export the result, then run it with `bis`. Supported behavior survives the round trip. The editor flags unsupported fields and prevents silent data loss. |
 | v0.7 | Optional persistence, scenario catalog, history export and configurable retention | One process can host multiple scenario definitions. A tester can select one per instance, restore persisted state after restart and export retained, redacted interactions for one instance. In-memory runs remain available. |
 | v0.8 | Advanced matching, failure simulation, broader OpenAPI support and interaction assertions | A tester can match multiple path parameters, reproduce delayed responses and transport failures, check responses against an imported contract and assert the sequence of submissions and polls. Mismatches identify the failed expectation. |
+| v0.9 | Authentication, authorization, shared deployment and advanced webhooks | Shared deployments restrict management and instance access and enforce resource limits. A tester can simulate authentication flows independently of administrator access. Approved HTTPS destinations support bounded retries that respect reset and deletion. |
 
 ### Planned milestones
 
@@ -245,7 +246,6 @@ These are planning targets. Confirm scope and resolve the [open decisions](#9-de
 
 | Target | Deliverable | Acceptance criteria |
 |---|---|---|
-| v0.9 | Authentication, authorization, shared deployment and advanced webhooks | Shared deployments restrict management and instance access and enforce resource limits. A tester can simulate authentication flows independently of administrator access. Approved HTTPS destinations support bounded retries that respect reset and deletion. |
 | v1.0 | Stable public contracts, hardening, performance verification and release automation | Publish compatibility and migration guidance for configuration, CLI and management APIs. Verify the reporting workload against documented performance and resource budgets. Automate packaging, verification and authorized publication from the tested revision. |
 | Post-v1.0 | Messaging adapters, scripting, custom extensions and additional protocols | Scope each addition against a concrete integration case. Demonstrate that it preserves instance isolation, deterministic replay and bounded effects before adoption. |
 
@@ -328,10 +328,9 @@ The [development tooling review](docs/contributing.md#development-tools) covers 
 
 | Target | Decisions to resolve |
 |---|---|
-| v0.9 | Access model, mock authentication helpers, shared resource limits, permitted webhook destinations and retry policy. |
 | v1.0 | Compatibility guarantees, benchmark workloads and budgets, release automation and approval boundaries. |
 | Post-v1.0 | Protocol priorities, extension interface, scripting runtime and execution limits. |
 
 ## 10. Next step
 
-Use the [v0.8 acceptance cases](docs/v0.8-design.md#acceptance-checks) as regressions for v0.9. Define the access model, shared resource limits and webhook delivery policy before enabling shared deployments.
+Use the [v0.9 acceptance cases](docs/v0.9-design.md#acceptance-checks) as regressions for v1.0. Define compatibility guarantees and performance budgets before declaring stable contracts.

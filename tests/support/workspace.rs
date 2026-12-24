@@ -10,9 +10,9 @@ const RESET: &str = "POST /admin/v1/instances/1/reset";
 const SUBMIT: &str = "POST /instances/1/reports";
 const POLL: &str = "GET /instances/1/reports/1?simulate=outage";
 
-struct Temp(PathBuf);
+pub(super) struct Temp(PathBuf);
 impl Temp {
-    fn new(label: &str) -> Self {
+    pub(super) fn new(label: &str) -> Self {
         let path = std::env::temp_dir().join(format!(
             "bis-{}-{}-{:?}",
             std::process::id(),
@@ -25,10 +25,10 @@ impl Temp {
         std::fs::create_dir(&path).unwrap();
         Self(path.join("workspace.sqlite"))
     }
-    fn path(&self) -> &str {
+    pub(super) fn path(&self) -> &str {
         self.0.to_str().unwrap()
     }
-    fn rejected(&self, config: &str) {
+    pub(super) fn rejected(&self, config: &str) {
         let mut child = Command::new(env!("CARGO_BIN_EXE_bis"))
             .args(["--config", config, "--database", self.path(), "--port", "0"])
             .stdout(std::process::Stdio::piped())

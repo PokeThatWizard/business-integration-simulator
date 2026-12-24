@@ -58,7 +58,7 @@ The [snapshot](management-api.md#dashboard-inspection) captures immutable handle
 
 ## Scenario authoring
 
-The [designer](designer.md) edits the uncompiled definition in a browser tab. Selecting a built-in template reads one of seven embedded files. No server-side file access, persistence or runtime replacement is needed. A second process can run the export without touching existing instances. Dashboard opt-in keeps all designer routes outside schema 1 and headless dispatch.
+The [designer](designer.md) edits the uncompiled definition in a browser tab. Selecting a built-in template reads one of eight embedded files. No server-side file access, persistence or runtime replacement is needed. A second process can run the export without touching existing instances. Dashboard opt-in keeps all designer routes outside schema 1 and headless dispatch.
 
 The [document adapter](../src/designer.rs) checks the source tree against the normalized export and loads the download through the production validator. The HTTP adapter runs validation in a blocking task with two permits per server. The worker owns its permit through completion, including client disconnects. The [browser](../src/designer.js) keeps number tokens and edited JSON fragments intact for that check. The model preserves declaration order even when execution would sort rules by priority. The [acceptance plan](v0.6-design.md) describes the trade-offs.
 
@@ -77,3 +77,9 @@ The loader rejects equal-specificity overlaps per method. A stable sort by numbe
 The HTTP adapter reserves bounded delay capacity before rule selection. The engine returns a reply description. Advisory response checks run on expanded bytes inside the existing commit boundary, adding diagnostics to the same entry. Delivery happens after storage succeeds and the lock is released. An error-producing HTTP body simulates an incomplete transfer. Delay uses real elapsed time. The committed observation survives client cancellation.
 
 The [verifier](../src/verification.rs) checks the sequence span against the number of retained entries before excluding internal activity. With unique increasing sequences, equality proves that no entry in the requested suffix is missing. This prevents a duplicate submission disappearing behind eviction and producing a false pass. Checking a plan does not advance clocks or consume attempts. See the [v0.8 design](v0.8-design.md).
+
+## Shared access and callbacks
+
+[Access policy](../src/access.rs) is immutable for a process. Authentication, rate admission and role checks precede body reads. The [HTTP adapter](../src/http.rs) removes the reserved header before rule matching. Readers can inspect retained data. All simulated routes require owner or admin privileges since polling can consume counters or commit effects. Recheck grants after a slow management body. Quota admission and ID allocation use the registry lock. Access changes persist under the instance lock and roll back on storage failure. Startup fingerprints separate shared and local databases. Neither credentials nor the destination policy enter SQLite.
+
+[Named callbacks](shared.md#https-webhooks) use Hyper over Tokio Rustls, with a literal socket address and separate server name. The ring provider supports conventional TLS 1.2 and 1.3 without a CMake dependency on Windows. Rustls marks this provider deprecated because it lacks post-quantum support. Revisit provider and build requirements before the stable release. The TLS test uses a temporary rcgen identity and a local receiver. Each attempt occupies the existing worker. Backoff sleeps outside locks. Generation checks and worker cancellation protect later runs. [Design and acceptance checks](v0.9-design.md) cover the operating limits.

@@ -35,6 +35,8 @@ mod workspace;
 
 #[path = "support/resilience.rs"]
 mod resilience;
+#[path = "support/shared.rs"]
+mod shared;
 
 struct Server(Child, SocketAddr);
 
@@ -51,9 +53,15 @@ impl Server {
     }
 
     fn with_options(config: &str, options: &[&str]) -> Self {
-        let child = Command::new(env!("CARGO_BIN_EXE_bis"))
+        let mut command = Command::new(env!("CARGO_BIN_EXE_bis"));
+        command
             .args(["--config", config, "--port", "0"])
-            .args(options)
+            .args(options);
+        Self::spawn_command(command)
+    }
+
+    fn spawn_command(mut command: Command) -> Self {
+        let child = command
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()

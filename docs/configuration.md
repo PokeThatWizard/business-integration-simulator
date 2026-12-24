@@ -145,7 +145,7 @@ A scheduled event that fails consumes its queue entry and records the error. Oth
 
 ### Local webhooks
 
-Optionally supply a fixed `webhook` per event. Only `http://127.0.0.1:PORT/path` is supported, with an explicit positive port, a path of up to 512 bytes starting with a single slash, and no credentials, query, fragment or redirects. Only use a trusted receiver. In Docker, loopback is inside the container's network namespace. The bundled scenarios omit webhooks.
+For [shared HTTPS delivery](shared.md#https-webhooks), use a named target such as `webhook: "destination:receipts"`. The server validates named targets against the operator policy. In local mode optionally supply a fixed `webhook` per event. Only `http://127.0.0.1:PORT/path` is supported, with an explicit positive port, a path of up to 512 bytes starting with a single slash, and no credentials, query, fragment or redirects. Only use a trusted receiver. In Docker, loopback is inside the container's network namespace. The reporting scenarios omit webhooks.
 
 After an event succeeds, the simulator queues one JSON POST. A sample payload follows.
 

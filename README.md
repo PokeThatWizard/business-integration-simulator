@@ -1,6 +1,18 @@
 # Business Integration Simulator
 
-Business Integration Simulator v0.8.0 lets you test an integrator against a local HTTP service without external credentials. Build scenarios in the [visual designer](#design-a-reporting-scenario), import a request contract, run a [timed workflow](#try-a-reporting-workflow), use [isolated records](#try-isolated-reporting-instances) or keep [static responses](#run-the-static-reporting-example). Use a precompiled executable, Docker or Rust.
+Business Integration Simulator v0.9.0 lets you test an integrator against a local HTTP service without external credentials. Build scenarios in the [visual designer](#design-a-reporting-scenario), import a request contract, run a [timed workflow](#try-a-reporting-workflow), use [isolated records](#try-isolated-reporting-instances) or keep [static responses](#run-the-static-reporting-example). Use a precompiled executable, Docker or Rust.
+
+## Share a workspace or simulate authentication
+
+The default remains an unauthenticated local server. To share a managed workspace, create a policy and start the [authentication scenario](examples/authentication.yaml) from the extracted archive.
+
+```sh
+mkdir -p local
+./bis --init-shared local/shared.json
+./bis --shared local/shared.json --dashboard --config examples/authentication.yaml
+```
+
+Save the administrator key printed once by the first BIS command. Sign in at [the dashboard](http://127.0.0.1:8080/dashboard) or send it in `X-BIS-Key`. Use a TLS proxy for remote access. The [shared guide](docs/shared.md) covers accounts, quotas, reader grants, Docker Compose, approved HTTPS receivers and a token expiry walkthrough. To test synthetic Basic, bearer and API-key behavior on your own machine, run just `./bis --config examples/authentication.yaml --dashboard`.
 
 ## Test an integrator's retries
 
@@ -12,7 +24,7 @@ From the [extracted archive](#download-a-binary), run the following command. Use
 
 Open the [dashboard](http://127.0.0.1:8080/dashboard) and create an instance. The [receipt retry walkthrough](docs/verification.md) sends a report, loses its acknowledgement and retries. The first poll returns 503 and the second sends broken JSON. After advancing virtual time, the third poll returns an accepted receipt.
 
-Use **Verify request sequence** to check the five HTTP attempts. The same [JSON plan](examples/verify.json) works in CI. The simulator checks for missing or duplicate calls and refuses to pass when part of the requested history has expired. Use synthetic data on a trusted machine. The management API has no authentication.
+Use **Verify request sequence** to check the five HTTP attempts. The same [JSON plan](examples/verify.json) works in CI. The simulator checks for missing or duplicate calls and refuses to pass when part of the requested history has expired. Use synthetic data on a trusted machine. The following local workflow runs without authentication.
 
 ## Save and resume a simulation
 
@@ -24,14 +36,14 @@ From the [extracted archive](#download-a-binary), run the command below. On Wind
 
 Open [Scenario designer](http://127.0.0.1:8080/dashboard/designer). Choose **Regulatory reporting**, change the name to `receipts` and choose **Save & run**. Use **Scenario** on the dashboard to create more instances. Each instance keeps its revision through edits and resets. Restart with the same command to recover records, pending work and history. Filter interactions or download the retained entries as JSON or CSV.
 
-Use only trusted synthetic data. The local database includes full records and the API has no authentication. Omit `--database` for a disposable run. See the [restart walkthrough, headless catalog, retention settings and Docker volume](docs/workspace.md).
+Use only trusted synthetic data. The local database includes full records and this local API runs without authentication. Omit `--database` for a disposable run. See the [restart walkthrough, headless catalog, retention settings and Docker volume](docs/workspace.md).
 
 ## Design a reporting scenario
 
 Start the [dashboard](#try-the-dashboard) with a downloaded binary, the published image or Rust. For a quick start with Docker on Linux amd64, run the following command.
 
 ```sh
-docker run --rm --init --read-only -p 127.0.0.1:8080:8080 ghcr.io/pokethatwizard/business-integration-simulator:0.8.0 --dashboard --config /etc/bis/workflow.yaml
+docker run --rm --init --read-only -p 127.0.0.1:8080:8080 ghcr.io/pokethatwizard/business-integration-simulator:0.9.0 --dashboard --config /etc/bis/workflow.yaml
 ```
 
 1. Open [Scenario designer](http://127.0.0.1:8080/dashboard/designer) in current Edge or Chrome. Choose **Regulatory reporting** and name the copy `receipt-demo`.
@@ -39,7 +51,7 @@ docker run --rm --init --read-only -p 127.0.0.1:8080:8080 ghcr.io/pokethatwizard
 3. Choose **Validate & preview**, then **Download JSON**. Run the file in a second process. With a downloaded binary, use `./bis --config receipt-demo.json --port 8081 --dashboard` from the directory containing both files. On Windows use `.\bis.exe`. With Docker, run from the download directory in PowerShell or Bash.
 
 ```sh
-docker run --rm --init --read-only -p 127.0.0.1:8081:8080 --mount "type=bind,source=${PWD}/receipt-demo.json,target=/etc/bis/draft.json,readonly" ghcr.io/pokethatwizard/business-integration-simulator:0.8.0 --dashboard --config /etc/bis/draft.json
+docker run --rm --init --read-only -p 127.0.0.1:8081:8080 --mount "type=bind,source=${PWD}/receipt-demo.json,target=/etc/bis/draft.json,readonly" ghcr.io/pokethatwizard/business-integration-simulator:0.9.0 --dashboard --config /etc/bis/draft.json
 ```
 
 4. Create an instance in the [second dashboard](http://127.0.0.1:8081/dashboard). Submit a held report using the first instance on this fresh process. On Windows use `curl.exe`.
@@ -54,23 +66,23 @@ The editor also opens YAML, JSON and OpenAPI files. See [templates and editing c
 
 ## Try the dashboard
 
-Use synthetic data on a trusted machine. The management API has no authentication. **`--dashboard` exposes all stored records to anyone who can reach the server.** Keep the port on loopback. The dashboard is optional for schemas 2 and 3.
+Use synthetic data on a trusted machine. The following local workflow runs without authentication. **`--dashboard` exposes all stored records to anyone who can reach the server.** Keep the port on loopback. The dashboard is optional for schemas 2 and 3.
 
 ### Download a binary
 
-Choose the Windows x86-64 ZIP or Linux x86-64 GNU tarball from [v0.8.0](https://github.com/PokeThatWizard/business-integration-simulator/releases/tag/v0.8.0). Compare the archive's SHA-256 with the entry in `SHA256SUMS`. Extract it and run from the directory containing `REVISION` and `examples`. The builds target modern Windows and glibc Linux systems such as Ubuntu 24.04.
+Choose the Windows x86-64 ZIP or Linux x86-64 GNU tarball from [v0.9.0](https://github.com/PokeThatWizard/business-integration-simulator/releases/tag/v0.9.0). Compare the archive's SHA-256 with the entry in `SHA256SUMS`. Extract it and run from the directory containing `REVISION` and `examples`. The builds target modern Windows and glibc Linux systems such as Ubuntu 24.04.
 
 ```powershell
-Get-FileHash .\bis-0.8.0-windows-x86_64.zip -Algorithm SHA256
-Expand-Archive .\bis-0.8.0-windows-x86_64.zip -DestinationPath .
-Set-Location bis-0.8.0-windows-x86_64
+Get-FileHash .\bis-0.9.0-windows-x86_64.zip -Algorithm SHA256
+Expand-Archive .\bis-0.9.0-windows-x86_64.zip -DestinationPath .
+Set-Location bis-0.9.0-windows-x86_64
 .\bis.exe --dashboard --config examples/reporting-workflow.yaml --openapi examples/reporting.openapi.yaml
 ```
 
 ```sh
-sha256sum bis-0.8.0-linux-x86_64.tar.gz
-tar -xzf bis-0.8.0-linux-x86_64.tar.gz
-cd bis-0.8.0-linux-x86_64
+sha256sum bis-0.9.0-linux-x86_64.tar.gz
+tar -xzf bis-0.9.0-linux-x86_64.tar.gz
+cd bis-0.9.0-linux-x86_64
 ./bis --dashboard --config examples/reporting-workflow.yaml --openapi examples/reporting.openapi.yaml
 ```
 
@@ -79,7 +91,7 @@ cd bis-0.8.0-linux-x86_64
 For Linux amd64 containers use the versioned image. The default without arguments is still the static example.
 
 ```sh
-docker run --rm --init --read-only -p 127.0.0.1:8080:8080 ghcr.io/pokethatwizard/business-integration-simulator:0.8.0 --dashboard --config /etc/bis/workflow.yaml --openapi /etc/bis/reporting.openapi.yaml
+docker run --rm --init --read-only -p 127.0.0.1:8080:8080 ghcr.io/pokethatwizard/business-integration-simulator:0.9.0 --dashboard --config /etc/bis/workflow.yaml --openapi /etc/bis/reporting.openapi.yaml
 ```
 
 Alternatively run from a source checkout with Rust.
@@ -105,7 +117,7 @@ Refresh after external requests and real-time events. The [snapshot contract](do
 
 ## Try OpenAPI validation
 
-Use synthetic data in a trusted environment. The management API has no authentication. Run from the repository root with stable Rust. The importer creates a **new file** with an embedded contract and editable rules. Keep your edited file and choose a new output name when importing again.
+Use synthetic data in a trusted environment. The following local workflow runs without authentication. Run from the repository root with stable Rust. The importer creates a **new file** with an embedded contract and editable rules. Keep your edited file and choose a new output name when importing again.
 
 ```sh
 cargo run --locked -- --import-openapi examples/reporting.openapi.yaml --output reporting.local.yaml
@@ -115,8 +127,8 @@ cargo run --locked -- --config reporting.local.yaml
 Alternatively, use Docker with Linux containers. The build runs the same importer.
 
 ```sh
-docker build --tag bis:0.8.0 .
-docker run --rm --init --read-only -p 127.0.0.1:8080:8080 bis:0.8.0 --config /etc/bis/imported.json
+docker build --tag bis:0.9.0 .
+docker run --rm --init --read-only -p 127.0.0.1:8080:8080 bis:0.9.0 --config /etc/bis/imported.json
 ```
 
 From another terminal at the repository root, send one request without the required client header and one with it. Use `curl.exe` in Windows PowerShell. These commands assume a fresh server.
@@ -139,7 +151,7 @@ cargo run --locked -- --config examples/reporting-workflow.yaml --openapi exampl
 ```
 
 ```sh
-docker run --rm --init --read-only -p 127.0.0.1:8080:8080 bis:0.8.0 --config /etc/bis/workflow.yaml --openapi /etc/bis/reporting.openapi.yaml --strict
+docker run --rm --init --read-only -p 127.0.0.1:8080:8080 bis:0.9.0 --config /etc/bis/workflow.yaml --openapi /etc/bis/reporting.openapi.yaml --strict
 ```
 
 Repeat the four requests above. The first submission returns 422 `contract_violation` with no matched rule. The second returns 201 with reference `"1"` and schedules the receipts. Omit `--strict` to continue the workflow on violations. See [supported OpenAPI features and limits](docs/openapi.md). Stop the server before starting another example.
@@ -155,8 +167,8 @@ cargo run --locked -- --config examples/reporting-workflow.yaml
 ```
 
 ```sh
-docker build --tag bis:0.8.0 .
-docker run --rm --init --read-only -p 127.0.0.1:8080:8080 bis:0.8.0 --config /etc/bis/workflow.yaml
+docker build --tag bis:0.9.0 .
+docker run --rm --init --read-only -p 127.0.0.1:8080:8080 bis:0.9.0 --config /etc/bis/workflow.yaml
 ```
 
 In another terminal at the repository root, run these commands against a fresh server. Use `curl.exe` in Windows PowerShell. Submit the same synthetic trade three times to exercise three independent outcomes.
@@ -187,7 +199,7 @@ The [workflow YAML](examples/reporting-workflow.yaml) uses virtual time. Set `cl
 
 ## Try isolated reporting instances
 
-Use synthetic data on a trusted local machine. The management API has no authentication. It can reset and delete any instance in the process. Stop the foreground server with Ctrl+C.
+Use synthetic data on a trusted local machine. The following local workflow runs without authentication. It can reset and delete any instance in the process. Stop the foreground server with Ctrl+C.
 
 Choose **one** startup option from the repository root. For standalone use stable Rust and Cargo.
 
@@ -198,8 +210,8 @@ cargo run --locked -- --config examples/reporting-stateful.yaml
 For Docker use Linux containers. The build includes all examples.
 
 ```sh
-docker build --tag bis:0.8.0 .
-docker run --rm --init --read-only -p 127.0.0.1:8080:8080 bis:0.8.0 --config /etc/bis/stateful.yaml
+docker build --tag bis:0.9.0 .
+docker run --rm --init --read-only -p 127.0.0.1:8080:8080 bis:0.9.0 --config /etc/bis/stateful.yaml
 ```
 
 In another terminal at the repository root, run these requests against a fresh server. Use `curl.exe` in Windows PowerShell. The first two calls return IDs 1 and 2. In automation use the returned `base_path` and report `reference` instead of assuming those numbers.
@@ -230,8 +242,8 @@ Choose one of the following options from the repository root. Both serve [the re
 Use Docker with Linux containers. The build includes the example and compiles Rust inside Docker.
 
 ```sh
-docker build --tag bis:0.8.0 .
-docker run --rm --init --read-only -p 127.0.0.1:8080:8080 bis:0.8.0
+docker build --tag bis:0.9.0 .
+docker run --rm --init --read-only -p 127.0.0.1:8080:8080 bis:0.9.0
 ```
 
 The image listens on `0.0.0.0:8080` inside the container. Use the published host address above for requests. To use host port 9090, change the mapping to `127.0.0.1:9090:8080`.
@@ -239,10 +251,10 @@ The image listens on `0.0.0.0:8080` inside the container. Use the published host
 To supply your own scenario without rebuilding, save a [schema 1, 2 or 3 YAML file](docs/configuration.md) as `local/scenario.yaml`. Run the following in PowerShell or Bash with the container stopped.
 
 ```sh
-docker run --rm --init --read-only -p 127.0.0.1:8080:8080 --mount "type=bind,source=${PWD}/local/scenario.yaml,target=/etc/bis/scenario.yaml,readonly" bis:0.8.0
+docker run --rm --init --read-only -p 127.0.0.1:8080:8080 --mount "type=bind,source=${PWD}/local/scenario.yaml,target=/etc/bis/scenario.yaml,readonly" bis:0.9.0
 ```
 
-Use a file readable by container UID 10001. Restart after editing it. The simulator has no authentication. Keep the port on loopback and use synthetic data.
+Use a file readable by container UID 10001. Restart after editing it. The default server has no authentication. Keep the port on loopback and use synthetic data.
 
 ### Standalone
 
@@ -279,9 +291,9 @@ curl -i -H "X-Test-Case: outage" "http://127.0.0.1:8080/reports/R-001?outcome=ac
 ## References
 
 - [Configuration and HTTP behavior](docs/configuration.md)
-- [Architecture decisions](docs/architecture.md) and [v0.8 acceptance plan](docs/v0.8-design.md)
+- [Architecture decisions](docs/architecture.md) and [v0.9 acceptance plan](docs/v0.9-design.md)
 - [Product specification](PROJECT_SPEC.md), [roadmap](PROJECT_SPEC.md#planned-milestones) and [engineering strategy](ENGINEERING_STRATEGY.md)
 - [Contribution and release workflow](docs/contributing.md) and [Rust Engineer instructions](AGENTS.md)
-- [Changelog](CHANGELOG.md) and [v0.8.0 release notes](docs/releases/v0.8.0.md)
+- [Changelog](CHANGELOG.md) and [v0.9.0 release notes](docs/releases/v0.9.0.md)
 
 Licensed under the [MIT License](LICENSE).

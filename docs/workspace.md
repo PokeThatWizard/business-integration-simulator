@@ -1,6 +1,6 @@
 # Local workspaces
 
-Start with a schema 2 or 3 configuration. The startup scenario remains the default. A fresh workspace starts empty. Use trusted synthetic data and a loopback port. The management API has no authentication. Catalog access exposes saved definitions, and dashboard inspection exposes full stored records.
+Start with a schema 2 or 3 configuration. The startup scenario remains the default. A fresh workspace starts empty. Use trusted synthetic data and a loopback port. Default local mode has no authentication. For managed access see [shared workspaces](shared.md). Catalog access exposes saved definitions, and dashboard inspection exposes full stored records.
 
 ## Run a saved scenario
 
@@ -45,7 +45,7 @@ The save and launch each return 201. The saved definition disappears after the 2
 
 Up to 32 entries can coexist with the startup file. Revisions increase across the workspace, including after deletion. Only the current revision is available for new launches. An instance keeps its own definition through edits, reset, deletion of the catalog entry and recovery. Static scenarios also use the instance prefix when launched this way. The [32 live instance limit](management-api.md) still applies.
 
-Save uses the [designer validation and size limits](designer.md#designer-api). The document name must match the path. Only the startup definition receives an external `--openapi` override. With `--strict`, each saved definition needs an embedded contract. The server rejects catalog webhooks unless explicitly started with `--catalog-webhooks`. That flag enables catalog access and permits callers to configure outbound requests to supported local endpoints. Use only with trusted callers and receivers. Retain the flag for recovery while any saved or pinned definition needs it.
+Save uses the [designer validation and size limits](designer.md#designer-api). The document name must match the path. Only the startup definition receives an external `--openapi` override. With `--strict`, each saved definition needs an embedded contract. The server rejects catalog webhooks unless explicitly started with `--catalog-webhooks`. That flag enables catalog access and permits callers to configure outbound requests to supported local endpoints or, in shared mode, approved HTTPS destinations. Use only with trusted callers and receivers. Retain the flag for recovery while any saved or pinned definition needs it.
 
 Expect 400 for an invalid revision or mismatched name, 404 for a missing scenario, 409 for `revision_conflict` or `catalog_limit`, 422 for rejected documents and 503 for a busy validator. On conflict, reopen the current entry and review changes or save a copy under another name.
 
@@ -67,7 +67,7 @@ The dashboard filter applies to the visible table. Search by method, route patte
 
 ```sh
 docker volume create bis-reports
-docker run --rm --init --read-only -p 127.0.0.1:8080:8080 --mount type=volume,source=bis-reports,target=/var/lib/bis ghcr.io/pokethatwizard/business-integration-simulator:0.8.0 --dashboard --config /etc/bis/workflow.yaml --database /var/lib/bis/reports.sqlite
+docker run --rm --init --read-only -p 127.0.0.1:8080:8080 --mount type=volume,source=bis-reports,target=/var/lib/bis ghcr.io/pokethatwizard/business-integration-simulator:0.9.0 --dashboard --config /etc/bis/workflow.yaml --database /var/lib/bis/reports.sqlite
 ```
 
 Repeat the reporting exercise and run the same container command again after stopping it. The named volume survives container removal. The image prepares the mount directory for UID and GID 10001. A host bind mount must also grant that user write access.

@@ -16,6 +16,7 @@ Run the [dashboard](../README.md#try-the-dashboard) with a schema 2 or 3 file an
 | `async` | [Asynchronous jobs](../examples/async.yaml) | POST to `/jobs`, advance 1000 ms, then GET `/jobs/1` under the instance prefix. |
 | `outage` | [Service outage](../examples/outage.yaml) | GET `/health` with and without `X-Test-Case: outage` for 503 and 200. |
 | `resilience` | [Receipt retries](../examples/resilience.yaml) | Replay a lost acknowledgement, delayed retry, outage and malformed poll. [Verify the attempts](verification.md) from the dashboard. |
+| `authentication` | [Mock authentication](../examples/authentication.yaml) | [Exercise issue, expiry, refresh and denied operations](shared.md#mock-authentication-walkthrough). |
 | `webhook` | [Local webhook](../examples/webhook.yaml) | After export and startup, manually trigger `notify` for key `sample` to POST to a trusted receiver at `http://127.0.0.1:8123/notify`. In Docker this means the container itself. |
 
 ## Edit and run
@@ -23,7 +24,7 @@ Run the [dashboard](../README.md#try-the-dashboard) with a schema 2 or 3 file an
 1. Set the name, select an endpoint and edit the method and path. Add, remove or move endpoints and rules. Higher priority wins. Ties follow declaration order. Keep at least one route and one rule per route.
 2. Add conditions as needed. Headers and query parameters are JSON maps of strings. Exact body matching distinguishes JSON null, an absent condition, integer 1 and decimal 1.0. Check the [matching rules](configuration.md#matching) for details.
 3. For managed scenarios, **Initial data** holds named collections such as `{"items":{"sample":{"state":"pending"}}}`. Add actions to generate an ID, read or store records, and for schema 3 list or schedule. New actions go before the final response. Move producers before consumers. Use `${vars.id}` in a key field or `"${vars.id}"` inside JSON. Leave an optional body blank to omit it. Custom response headers are unsupported.
-4. In schema 3 select **Workflow & events**. The map shows up to 128 connections in declaration order. Edit schedule delays and keys on the originating endpoint. Edit the clock, collection, guard, patch, manual trigger and loopback webhook on the workflow panel. Renaming an event updates matching schedules. Removing an event leaves any dangling references visible for correction.
+4. In schema 3 select **Workflow & events**. The map shows up to 128 connections in declaration order. Edit schedule delays and keys on the originating endpoint. Edit the clock, collection, guard, patch, manual trigger and loopback or [named HTTPS webhook](shared.md#https-webhooks) on the workflow panel. Renaming an event updates matching schedules. Removing an event leaves any dangling references visible for correction.
 5. **Validate & preview** checks the entire scenario. Fix errors and review overlap, shadowing and unreachable fallback warnings. **Export JSON** validates again and opens the warning list before download when needed. The pretty preview and compact download represent the same data. The download uses the scenario name. Check the filename if your browser adds a suffix.
 6. Start the download with `bis --config my-scenario.json --port 8081`. Add `--dashboard` for managed scenarios. Use the new port for requests. The existing process and instances stay unchanged. See [the reporting walkthrough](../README.md#design-a-reporting-scenario).
 
@@ -45,7 +46,7 @@ These endpoints require the opt-in dashboard. Send the UTF-8 document as the ent
 
 | Request | Input |
 | --- | --- |
-| `GET /admin/v1/designer/templates/{name}` | One of the seven fixed names above, no body. |
+| `GET /admin/v1/designer/templates/{name}` | One of the eight fixed names above, no body. |
 | `POST /admin/v1/designer/validate` | A schema 1, 2 or 3 YAML or JSON document. |
 | `POST /admin/v1/designer/openapi` | A local OpenAPI document for generating a schema 2 scenario. |
 

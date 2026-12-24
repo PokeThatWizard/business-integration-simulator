@@ -82,6 +82,7 @@ async function main() {
     await verify(browser, origin);
     await require("./designer.cjs")(browser, origin, resolve(binary));
     await require("./workspace.cjs")(browser, resolve(binary));
+    await require("./shared.cjs")(browser, resolve(binary));
     console.log("Dashboard and API parity verified");
   } finally {
     server.kill();

@@ -105,3 +105,16 @@ aside #create { margin: 10px 0 24px }
 #result:not(:empty) { display: block; padding: 12px 14px; border-radius: 8px; margin-top: 14px; background: #def7ee; white-space: pre-wrap; overflow-wrap: anywhere }
 @media (max-width: 1160px) { .expectation { grid-template-columns: repeat(4,minmax(0,1fr)) } }
 @media (max-width: 680px) { .expectation { grid-template-columns: repeat(2,minmax(0,1fr)) } }
+
+.signin { border: 1px solid #dfe3ef; border-radius: 16px; padding: 28px; color: #171d35; max-width: min(390px,92vw) }
+.signin::backdrop { background: #10152cc9 }
+.signin input { display: block; width: 100%; margin-top: 8px; box-sizing: border-box }
+.signin p { font-size: 14px; color: #47516c }
+.signin button { width: 100%; justify-content: center }
+#account, #sharing { background: #f0efff; border-radius: 12px; padding: 14px 18px; margin: 14px 0; overflow-wrap: anywhere }
+#account p, #sharing p { margin: 6px 0; font-size: 14px }
+#account summary { cursor: pointer; color: #493ab7; font-weight: 600 }
+#activity { max-height: 220px; overflow: auto; font-size: 13px }
+#grants { flex-wrap: wrap; justify-content: start; align-items: end }
+#grants label { flex: 1; min-width: 0 }
+#grants input { width: 100% }

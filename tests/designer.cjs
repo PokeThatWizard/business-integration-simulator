@@ -58,7 +58,7 @@ module.exports = async function designer(browser, origin, binary) {
     await page.goto(origin + "/dashboard");
     await click(".designer-link");
     await page.waitForSelector("#templates button");
-    assert.equal(await page.locator("#templates button").count(), 7);
+    assert.equal(await page.locator("#templates button").count(), 8);
     if (process.env.BIS_DESIGN) await page.screenshot({path: process.env.BIS_DESIGN + "-start.png"});
     await page.getByText("Regulatory reporting", { exact: true }).click();
     await page.fill("#name", "receipt-demo");

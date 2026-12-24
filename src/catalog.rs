@@ -17,14 +17,31 @@ pub(crate) struct Revision {
     pub revision: u64,
 }
 
-#[derive(Default, Clone, Copy)]
+#[derive(Default, Clone)]
 pub(crate) struct Policy {
+    pub destinations: Option<Arc<crate::webhook::Destinations>>,
     pub strict: bool,
     pub webhooks: bool,
 }
 
 impl Policy {
-    pub fn compile(self, document: &str) -> Result<Scenario, String> {
+    pub fn check(&self, scenario: &Scenario) -> Result<(), String> {
+        if let Some(flow) = scenario.initial.as_ref().and_then(|s| s.flow.as_ref()) {
+            for target in flow
+                .definition
+                .events
+                .values()
+                .filter_map(|e| e.webhook.as_ref())
+            {
+                if !target.approved(self.destinations.as_deref()) {
+                    return Err("unapproved webhook destination".into());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn compile(&self, document: &str) -> Result<Scenario, String> {
         let scenario = crate::load_with_contract(document, None, self.strict)?;
         if !self.webhooks
             && scenario
@@ -35,6 +52,7 @@ impl Policy {
         {
             return Err("catalog callbacks require --catalog-webhooks".into());
         }
+        self.check(&scenario)?;
         Ok(scenario)
     }
 }
