@@ -4,6 +4,7 @@ mod actions;
 mod catalog;
 mod config;
 mod designer;
+mod diagnostics;
 mod engine;
 mod http;
 mod instances;

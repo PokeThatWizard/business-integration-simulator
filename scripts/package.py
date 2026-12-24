@@ -3,6 +3,7 @@ from pathlib import Path
 import platform
 import shutil
 import subprocess
+import sys
 import tempfile
 import tomllib
 
@@ -23,9 +24,10 @@ with tempfile.TemporaryDirectory() as temp:
     staging = Path(temp) / name
     staging.mkdir()
     shutil.copy2(root / "target" / "release" / binary, staging)
-    for file in ("LICENSE", "README.md"):
+    for file in ("LICENSE", "README.md", "CHANGELOG.md", "PROJECT_SPEC.md",
+                 "ENGINEERING_STRATEGY.md", "compose.shared.yaml", "AGENTS.md"):
         shutil.copy2(root / file, staging)
-    for file in subprocess.check_output(["git", "ls-files", "examples"], cwd=root, text=True).splitlines():
+    for file in subprocess.check_output(["git", "ls-files", "examples", "docs"], cwd=root, text=True).splitlines():
         (staging / file).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(root / file, staging / file)
     (staging / "REVISION").write_text(revision + "\n", encoding="ascii")
@@ -36,5 +38,7 @@ with tempfile.TemporaryDirectory() as temp:
     actual = subprocess.check_output([package / binary, "--version"], text=True).strip()
     if actual != f"bis {version}" or (package / "REVISION").read_text().strip() != revision:
         raise SystemExit("Version or revision mismatch")
+    subprocess.run([package / binary, "--config", "examples/reporting-workflow.yaml", "--validate"], cwd=package, check=True)
+    subprocess.run([sys.executable, "examples/first_run.py"], cwd=package, check=True)
     subprocess.run(["node", root / "tests/dashboard.cjs"], cwd=package, check=True)
     print(archive, revision)

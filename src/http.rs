@@ -40,6 +40,39 @@ impl Workspace {
         strict: bool,
         options: WorkspaceOptions,
     ) -> Result<Self, String> {
+        Self::prepare(text, external, strict, options, false)
+    }
+
+    /// Validate inputs with the startup policy. Never open or initialize a workspace file.
+    pub fn validate(
+        text: &str,
+        external: Option<&str>,
+        strict: bool,
+        options: WorkspaceOptions,
+        metrics: bool,
+    ) -> Result<Vec<String>, String> {
+        let workspace = Self::prepare(text, external, strict, options, true)?
+            .with_diagnostics(metrics, false)?;
+        Ok(workspace.warnings().to_vec())
+    }
+
+    /// Enable aggregate metrics and/or best-effort JSON logs before serving.
+    pub fn with_diagnostics(mut self, metrics: bool, json: bool) -> Result<Self, String> {
+        if metrics && self.0.scenario.initial.is_none() {
+            return Err("--metrics requires schema 2 or 3".into());
+        }
+        self.0.instances.diagnostics =
+            Arc::new(crate::diagnostics::Diagnostics::new(metrics, json)?);
+        Ok(self)
+    }
+
+    fn prepare(
+        text: &str,
+        external: Option<&str>,
+        strict: bool,
+        options: WorkspaceOptions,
+        offline: bool,
+    ) -> Result<Self, String> {
         let scenario = crate::load_with_contract(text, external, strict)?;
         if scenario.initial.is_none() {
             if options.dashboard {
@@ -72,7 +105,7 @@ impl Workspace {
             webhooks: options.catalog_webhooks,
         };
         policy.check(&scenario)?;
-        let (mut instances, catalog) = if let Some(path) = options.database {
+        let (mut instances, catalog) = if let Some(path) = options.database.filter(|_| !offline) {
             let identity = if shared.is_some() {
                 serde_json::to_string(&("shared-v1", text, external, strict))
             } else {
@@ -218,10 +251,13 @@ fn header_fields(headers: &HeaderMap) -> Fields {
         .collect()
 }
 
+#[derive(Clone)]
+struct ErrorReason(&'static str);
+
 fn error(status: StatusCode, code: &'static str) -> Response {
-    eprintln!("reason={code} status={}", status.as_u16());
     (
         status,
+        axum::Extension(ErrorReason(code)),
         [(header::CONTENT_TYPE, "application/json")],
         format!(r#"{{"error":"{code}"}}"#),
     )
@@ -315,6 +351,25 @@ fn admin(
         return Err(Failure(404, "route_not_found"));
     }
     let ok = StatusCode::OK;
+    if path == "metrics" && registry.diagnostics.metrics {
+        if method != "GET" {
+            return Ok(wrong_method("GET"));
+        }
+        if !body.is_empty() {
+            return Err(Failure(400, "unexpected_body"));
+        }
+        return Ok((
+            [
+                (
+                    header::CONTENT_TYPE,
+                    "text/plain; version=0.0.4; charset=utf-8",
+                ),
+                (header::CACHE_CONTROL, "no-store"),
+            ],
+            registry.metrics()?,
+        )
+            .into_response());
+    }
     if let Some((shared, user)) = principal {
         match (resource, method) {
             ((Some("session"), None, None), "GET") if body.is_empty() => {
@@ -735,7 +790,18 @@ async fn catalog(
 }
 
 async fn dispatch(State(runtime): State<Arc<Runtime>>, request: Request) -> Response {
-    serve(&runtime, request).await.unwrap_or_else(failure)
+    let (operation, _) = audit_target(request.uri().path(), request.method().as_str());
+    let response = serve(&runtime, request).await.unwrap_or_else(failure);
+    if !runtime.instances.diagnostics.json()
+        && let Some(ErrorReason(code)) = response.extensions().get::<ErrorReason>()
+    {
+        eprintln!("reason={code} status={}", response.status().as_u16());
+    }
+    runtime
+        .instances
+        .diagnostics
+        .request(operation, response.status().as_u16());
+    response
 }
 
 async fn serve(runtime: &Runtime, request: Request) -> Result<Response, Failure> {
@@ -824,7 +890,7 @@ fn authorize(runtime: &Runtime, user: &User, path: &str, method: &str) -> Result
     match (admin, method) {
         ("instances" | "workspace" | "session" | "scenarios", "GET") => Ok(()),
         ("instances", "POST") if user.role != Role::Viewer => Ok(()),
-        ("audit", "GET") if user.role == Role::Admin => Ok(()),
+        ("audit" | "metrics", "GET") if user.role == Role::Admin => Ok(()),
         (s, _)
             if user.designer()
                 && (s.starts_with("designer/")
@@ -970,14 +1036,16 @@ async fn authorized(
         return Ok(wrong_method(&allowed));
     }
     let response = result?;
-    eprintln!(
-        "scenario={} route={} {} rule={} status={}",
-        scenario.name,
-        method,
-        pattern.unwrap_or("<unknown>"),
-        name.unwrap_or("<fallback>"),
-        response.status
-    );
+    if !runtime.instances.diagnostics.json() {
+        eprintln!(
+            "scenario={} route={} {} rule={} status={}",
+            scenario.name,
+            method,
+            pattern.unwrap_or("<unknown>"),
+            name.unwrap_or("<fallback>"),
+            response.status
+        );
+    }
     drop(input);
     let response = reply(response).await;
     drop(delay_slot);

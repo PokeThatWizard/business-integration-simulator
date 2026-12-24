@@ -2,6 +2,8 @@
 
 Start with a schema 2 or 3 configuration. The startup scenario remains the default. A fresh workspace starts empty. Use trusted synthetic data and a loopback port. Default local mode has no authentication. For managed access see [shared workspaces](shared.md). Catalog access exposes saved definitions, and dashboard inspection exposes full stored records.
 
+For upgrades, follow the [offline backup and restore procedure](compatibility.md#upgrade-a-v09-reporting-database). Stop the active server first.
+
 ## Run a saved scenario
 
 From the repository or an extracted binary directory, run the following command. Substitute `.\bis.exe` on Windows or `cargo run --locked --` when building from source.
@@ -67,7 +69,7 @@ The dashboard filter applies to the visible table. Search by method, route patte
 
 ```sh
 docker volume create bis-reports
-docker run --rm --init --read-only -p 127.0.0.1:8080:8080 --mount type=volume,source=bis-reports,target=/var/lib/bis ghcr.io/pokethatwizard/business-integration-simulator:0.9.0 --dashboard --config /etc/bis/workflow.yaml --database /var/lib/bis/reports.sqlite
+docker run --rm --init --read-only -p 127.0.0.1:8080:8080 --mount type=volume,source=bis-reports,target=/var/lib/bis ghcr.io/pokethatwizard/business-integration-simulator:1.0.0 --dashboard --config /etc/bis/workflow.yaml --database /var/lib/bis/reports.sqlite
 ```
 
 Repeat the reporting exercise and run the same container command again after stopping it. The named volume survives container removal. The image prepares the mount directory for UID and GID 10001. A host bind mount must also grant that user write access.
