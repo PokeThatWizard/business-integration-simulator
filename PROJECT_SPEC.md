@@ -255,11 +255,11 @@ v1.1 is the next proposed milestone. The numbers indicate a proposed order and m
 
 ### Independent AI integration roadmap
 
-The [AI integration roadmap](docs/ai-roadmap.md) aims to let a user supply a business case and an OpenAPI document and receive a working, tested simulation without having to learn BIS configuration syntax. With authorized access to an application under test, an agent could also orchestrate integration tests and report deviations. The AI and product roadmaps have separate priorities, schedules and acceptance criteria. Neither gates the other.
+[BIS Agent Skills](https://github.com/PokeThatWizard/bis-agent-skills) owns the [AI integration roadmap](https://github.com/PokeThatWizard/bis-agent-skills/blob/main/docs/roadmap.md) and user-facing authoring methodology. Its goal is to let a user supply a business case and an OpenAPI document and receive a working, tested simulation without having to learn BIS configuration syntax. With authorized access to an application under test, an agent could also orchestrate integration tests and report deviations. The AI and product roadmaps have separate priorities, schedules and acceptance criteria. Neither gates the other.
 
 **Design principle.** Every AI-generated simulation must be understandable, executable, version-controlled and reproducible without the agent that created it. Preserve the scenario, synthetic inputs, expected outcomes and replay instructions together. The simulator, deterministic core and regression runs must remain independent of AI services and agent runtimes. Apply the [engineering requirements for agent-authored scenarios](ENGINEERING_STRATEGY.md#agent-authored-scenarios).
 
-The [AI-01 feasibility study](docs/ai-01.md) established a direct HTTP baseline for known scenarios. [AI-01.1](docs/ai-01-1.md) assessed authoring from unseen inputs using the existing CLI and HTTP APIs in the [Meadow Print trial](experiments/ai-01-1/README.md). The trial leaves the comparative value of Model Context Protocol (MCP) tools and external Code Mode open.
+The [AI-01 feasibility study](docs/ai-01.md) established a direct HTTP baseline for known scenarios. [AI-01.1](docs/ai-01-1.md) assessed authoring from unseen inputs using the existing CLI and HTTP APIs in the [Meadow Print trial](https://github.com/PokeThatWizard/business-integration-simulator/blob/a27507ccefbb1be6238b02218857a92119a60997/experiments/ai-01-1/README.md). The trial leaves the comparative value of Model Context Protocol (MCP) tools and external Code Mode open.
 
 Before implementing either capability, the project owner and Codex must review the design, scope, trust model and evidence of benefit. Implementation requires separate owner authorization. Review any proposed change to the simulator core independently through the product roadmap.
 
@@ -285,7 +285,7 @@ Proposed documentation structure as the project grows:
 | `README.md` | Project purpose, supported features, quick start and links. |
 | `PROJECT_SPEC.md` | Living product and architecture direction; this planning baseline. |
 | `docs/roadmap.md` | Proposed milestone details, reporting examples, trade-offs and acceptance checks. |
-| `docs/ai-roadmap.md` | Independent stages for autonomous scenario setup, testing and evaluation of MCP and Code Mode. |
+| `docs/ai-roadmap.md` | Link to the authoritative BIS Agent Skills roadmap and historical feasibility studies. |
 | `ENGINEERING_STRATEGY.md` | Rust-adapted engineering principles, implementation workflow, deterministic testing, invariants and regression discipline. |
 | `docs/getting-started.md` | Installation, deployment and first simulation. |
 | `docs/configuration.md` | Supported configuration syntax, semantics and examples. |
