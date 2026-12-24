@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Adopted [reproducibility requirements for agent-authored scenarios](ENGINEERING_STRATEGY.md#agent-authored-scenarios) and prioritized [autonomous setup from business requirements and OpenAPI](docs/ai-01-1.md) on the independent AI roadmap.
 - Documented the independent [AI-01 feasibility study](docs/ai-01.md) and added a [direct HTTP experiment](scripts/ai01_baseline.py) for reporting, retry diagnosis, retained evidence and access checks. Simulator behavior is unchanged.
 
 ## [1.0.0](docs/releases/v1.0.0.md) — 2026-12-24
