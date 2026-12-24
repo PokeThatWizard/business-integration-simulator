@@ -11,7 +11,7 @@
 | [v1.4](#v14-additional-protocols) | Can a second client use its native protocol against the same simulation? |
 | [v1.5+](#v15-distributed-deployment) | Can a test survive the loss of the process that owns its instance? |
 
-The [AI integration roadmap](ai-roadmap.md) tracks optional MCP and Code Mode experiments independently. No product milestone depends on an AI stage.
+[BIS Agent Skills](https://github.com/PokeThatWizard/bis-agent-skills/blob/main/docs/roadmap.md) tracks scenario authoring and optional MCP and Code Mode experiments independently. The [original studies](ai-roadmap.md#historical-studies-in-bis) remain in BIS. No product milestone depends on an AI stage.
 
 ## One workflow across releases
 
