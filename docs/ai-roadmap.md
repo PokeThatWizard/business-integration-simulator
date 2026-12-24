@@ -1,14 +1,14 @@
 # AI integration roadmap
 
-**Status — Unscheduled proposals.** This roadmap explores whether an agent can configure, orchestrate and verify Business Integration Simulator (BIS) scenarios more effectively through the Model Context Protocol (MCP) and [Cloudflare’s Code Mode pattern](https://developers.cloudflare.com/agents/tools/codemode/). Neither capability is implemented. No runtime, dependency or implementation work is authorized here.
+**Status — [AI-01 feasibility study complete](ai-01.md).** The direct HTTP baseline passed on v1.0.0. AI-02 awaits owner review and separate authorization. Later stages are unscheduled. This roadmap explores whether an agent can configure, orchestrate and verify Business Integration Simulator (BIS) scenarios more effectively through the Model Context Protocol (MCP) and [Cloudflare’s Code Mode pattern](https://developers.cloudflare.com/agents/tools/codemode/). Neither capability is implemented.
 
 The [product roadmap](roadmap.md) and this roadmap have separate priorities, schedules and acceptance criteria. Either can proceed, pause or stop independently. AI stage numbers indicate a possible evaluation order. They carry no product version or release date.
 
-## Proposed stages
+## Stages
 
 | Stage | Question | Evidence for a decision |
 | --- | --- | --- |
-| AI-01 · Architecture and feasibility | Which integration task would benefit from an agent? | Agree on a reporting workflow, trust boundaries, a direct HTTP baseline, success criteria and reasons to stop. |
+| [AI-01 · Architecture and feasibility](ai-01.md) | Which integration task might benefit from an agent? | Replayed five direct HTTP cases and identified interactive failure diagnosis for comparison. The proposed tools, trust boundaries and decision thresholds await review. |
 | AI-02 · Minimal MCP adapter | Can a small set of typed tools drive BIS through its public APIs? | Create a disposable instance, inspect its summary, advance virtual time, read redacted history and verify expected attempts. Compare results and denied operations with direct HTTP. |
 | AI-03 · Scenario lifecycle and verification | Can the agent manage several isolated runs safely? | Launch pinned revisions, test reset and deletion, and identify partial failures. Demonstrate that cleanup affects only instances created for that run. |
 | AI-04 · External Code Mode | Does composing approved tools in the AI client reduce model round trips or token usage? | Compare equivalent tasks with ordinary MCP calls. Check correctness, cancellation, execution limits and the cost of operating the client sandbox. |
@@ -16,9 +16,13 @@ The [product roadmap](roadmap.md) and this roadmap have separate priorities, sch
 
 Possible later use cases include bulk scenario creation, OpenAPI-based configuration, conditional workflows, failure simulation and interaction analysis. Start with one reproducible task before expanding the tool set.
 
+## Engineering and quality assurance
+
+Use the [HTTP baseline](ai-01.md#direct-http-baseline) for repeatable checks. Evaluate agent assistance first on unfamiliar failures. Record the earliest divergence, isolate the smallest triggering sequence and replay it without the agent. Preserve confirmed defects in the regression suite. Later experiments could compare versions, generate synthetic edge cases or explore combinations of failure and reset. Release checks must remain runnable without AI.
+
 ## Proposed boundary
 
-An optional adapter would call the [management and simulation APIs](management-api.md). BIS would retain ownership of validation, instance state, ordering and simulation decisions. Use [shared mode](shared.md) to test per-user authorization, quotas and audit. The default local server has no authentication. Keep the simulator independently deployable without an AI service, Cloudflare account or scripting engine.
+The proposed adapter would call the [management API](management-api.md). A separate harness would send simulation traffic, including GET requests that can consume a rule attempt. BIS retains ownership of validation, instance state, ordering and simulation decisions. Use [shared mode](shared.md) to test per-user authorization, quotas and audit. The default local server has no authentication. Keep the simulator independently deployable without an AI service, Cloudflare account or scripting engine.
 
 Code Mode would coordinate external API calls. The product proposals for [expressions](roadmap.md#v12-expressions-and-bounded-scripting) and [plugins](roadmap.md#v13-custom-extensions-and-plugins) concern behavior inside a simulation. They have separate deterministic execution, permission and performance requirements.
 

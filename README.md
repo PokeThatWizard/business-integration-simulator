@@ -299,7 +299,7 @@ curl -i -H "X-Test-Case: outage" "http://127.0.0.1:8080/reports/R-001?outcome=ac
 - [Configuration and HTTP behavior](docs/configuration.md)
 - [Architecture decisions](docs/architecture.md) and [v1.0 acceptance plan](docs/v1.0-design.md)
 - [Product specification](PROJECT_SPEC.md), [product roadmap](docs/roadmap.md) and [engineering strategy](ENGINEERING_STRATEGY.md)
-- [Independent AI integration roadmap](docs/ai-roadmap.md) for proposed MCP and Code Mode experiments
+- [Independent AI integration roadmap](docs/ai-roadmap.md) and [AI-01 testing study](docs/ai-01.md) with a runnable direct HTTP baseline. MCP and Code Mode remain proposals.
 - [Contribution and release workflow](docs/contributing.md) and [Rust Engineer instructions](AGENTS.md)
 - [Changelog](CHANGELOG.md) and [v1.0.0 release notes](docs/releases/v1.0.0.md)
 

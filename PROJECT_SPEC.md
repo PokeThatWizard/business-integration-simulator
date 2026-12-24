@@ -257,6 +257,8 @@ v1.1 is the next proposed milestone. The numbers indicate a proposed order and m
 
 The [AI integration roadmap](docs/ai-roadmap.md) tracks optional Model Context Protocol (MCP) and Code Mode proposals for configuration, orchestration and verification through public BIS APIs. It has its own priorities, schedule and acceptance criteria. Neither roadmap gates the other. The standalone simulator and deterministic core must remain independent of AI services and agent execution runtimes.
 
+The [AI-01 feasibility study](docs/ai-01.md) records the direct HTTP baseline and proposes a small experiment in failure diagnosis. The baseline uses v1.0 without changing its contracts. Agent efficiency remains unmeasured.
+
 Before implementing either capability, the project owner and Codex must review the design, scope, trust model and evidence of benefit. Implementation requires separate owner authorization. Review any proposed change to the simulator core independently through the product roadmap.
 
 ### Release gate

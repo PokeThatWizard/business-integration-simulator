@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Documented the independent [AI-01 feasibility study](docs/ai-01.md) and added a [direct HTTP experiment](scripts/ai01_baseline.py) for reporting, retry diagnosis, retained evidence and access checks. Simulator behavior is unchanged.
+
 ## [1.0.0](docs/releases/v1.0.0.md) — 2026-12-24
 
 - Defined [1.x compatibility and migration](docs/compatibility.md). Replayed a v0.9 SQLite checkpoint. Existing configuration schemas remain supported.

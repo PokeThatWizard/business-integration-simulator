@@ -113,6 +113,10 @@ For each layer, include meaningful success and failure cases. Test the public co
 
 Property-based and simulation testing are valuable for discovering interactions a fixed example may miss. They do not establish that all possible bugs have been eliminated. Clear designs, code review, ordinary regression tests and inspection of failures remain necessary.
 
+### Agent-assisted investigation
+
+When evaluating an agent, compare its conclusions with independent client observations and the same ordered inputs over direct HTTP. Record the instance, pinned revision when available, generation and exclusive starting sequence. Reset preserves earlier history. A successful HTTP status alone cannot establish that the current run passed. The [AI-01 study](docs/ai-01.md#two-traps-for-a-verifier) demonstrates both pitfalls. Preserve minimized failures in tests runnable without AI. Agent experiments remain independent of release checks.
+
 ### Example: reset during asynchronous processing
 
 1. Start an instance from a known reporting scenario and submit a report.
