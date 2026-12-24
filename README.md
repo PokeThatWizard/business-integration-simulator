@@ -292,7 +292,7 @@ curl -i -H "X-Test-Case: outage" "http://127.0.0.1:8080/reports/R-001?outcome=ac
 
 - [Configuration and HTTP behavior](docs/configuration.md)
 - [Architecture decisions](docs/architecture.md) and [v0.9 acceptance plan](docs/v0.9-design.md)
-- [Product specification](PROJECT_SPEC.md), [roadmap](PROJECT_SPEC.md#planned-milestones) and [engineering strategy](ENGINEERING_STRATEGY.md)
+- [Product specification](PROJECT_SPEC.md), [v1.0 and future roadmap](docs/roadmap.md) and [engineering strategy](ENGINEERING_STRATEGY.md)
 - [Contribution and release workflow](docs/contributing.md) and [Rust Engineer instructions](AGENTS.md)
 - [Changelog](CHANGELOG.md) and [v0.9.0 release notes](docs/releases/v0.9.0.md)
 

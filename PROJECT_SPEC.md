@@ -242,12 +242,16 @@ The current release is [v0.9.0](docs/releases/v0.9.0.md). The Cargo package is `
 
 ### Planned milestones
 
-These are planning targets. Confirm scope and resolve the [open decisions](#9-decisions-still-open) when each milestone starts. Keep implementation focused on the active release and retain the earlier acceptance cases. The [engineering strategy](ENGINEERING_STRATEGY.md#8-progressive-rollout-and-release-checks) defines how to verify each increment.
+v1.0 is the next planned milestone. The later numbers indicate a proposed order and may change as integration needs emerge. The [expanded roadmap](docs/roadmap.md) records the reporting examples, trade-offs, candidate improvements and acceptance checks. Confirm scope and resolve the [open decisions](#9-decisions-still-open) when each milestone starts. The [engineering strategy](ENGINEERING_STRATEGY.md#8-progressive-rollout-and-release-checks) defines how to verify each increment.
 
 | Target | Deliverable | Acceptance criteria |
 |---|---|---|
 | v1.0 | Stable public contracts, hardening, performance verification and release automation | Publish compatibility and migration guidance for configuration, CLI and management APIs. Verify the reporting workload against documented performance and resource budgets. Automate packaging, verification and authorized publication from the tested revision. |
-| Post-v1.0 | Messaging adapters, scripting, custom extensions and additional protocols | Scope each addition against a concrete integration case. Demonstrate that it preserves instance isolation, deterministic replay and bounded effects before adoption. |
+| v1.1 | Asynchronous messaging | Submit a report, consume correlated receipts and replay a lost acknowledgement without leaking work across instances or resets. |
+| v1.2 | Expressions and bounded scripting | Derive a validation outcome from submitted data. Replay the decision and roll back cleanly on an evaluation error or exhausted budget. |
+| v1.3 | Custom extensions and plugins | Run a versioned, operator-approved transformation. Reject missing or incompatible implementations before launch. |
+| v1.4 | Additional protocols | Exercise one new protocol against the same report state and clock as HTTP. Verify equivalent outcomes and protocol-specific errors. |
+| v1.5+ | Distributed deployment, conditional on measured need | Demonstrate exclusive instance ownership and recovery through a node failure without allowing stale writes or duplicate scheduled transitions. |
 
 ### Release gate
 
@@ -270,6 +274,7 @@ Proposed documentation structure as the project grows:
 |---|---|
 | `README.md` | Project purpose, supported features, quick start and links. |
 | `PROJECT_SPEC.md` | Living product and architecture direction; this planning baseline. |
+| `docs/roadmap.md` | Proposed milestone details, reporting examples, trade-offs and acceptance checks. |
 | `ENGINEERING_STRATEGY.md` | Rust-adapted engineering principles, implementation workflow, deterministic testing, invariants and regression discipline. |
 | `docs/getting-started.md` | Installation, deployment and first simulation. |
 | `docs/configuration.md` | Supported configuration syntax, semantics and examples. |
@@ -329,7 +334,11 @@ The [development tooling review](docs/contributing.md#development-tools) covers 
 | Target | Decisions to resolve |
 |---|---|
 | v1.0 | Compatibility guarantees, benchmark workloads and budgets, release automation and approval boundaries. |
-| Post-v1.0 | Protocol priorities, extension interface, scripting runtime and execution limits. |
+| v1.1 | First messaging protocol, delivery guarantees, acknowledgement and duplicate handling. |
+| v1.2 | Gaps in declarative rules, expression types, evaluation limits and whether scripts are needed. |
+| v1.3 | Extension trust model, version compatibility and isolation boundary. |
+| v1.4 | First additional protocol and the minimum behavior a real client needs. |
+| v1.5+ | Evidence for multiple nodes, ownership, failure recovery and acceptable downtime or data loss. |
 
 ## 10. Next step
 

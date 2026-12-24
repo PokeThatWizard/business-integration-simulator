@@ -162,7 +162,13 @@ The [release plan](PROJECT_SPEC.md#7-incremental-release-plan) defines product s
 | v0.8 | Generate overlapping path matches and verify precedence. [Replay faults over real sockets](tests/support/resilience.rs) and check commit order independently of delivery time. Exercise [delay capacity](src/http.rs), restart, incomplete history and [browser verification](tests/workspace.cjs). Check response validation and both passing and failing interaction assertions, including missing or duplicate polls. |
 | v0.9 | [Test allowed and denied operations](tests/support/shared.rs) across users and instances. Keep mock authentication separate from management access. Exercise concurrent limits, [packaged sign-in and exports](tests/shared.cjs), TLS restrictions, exhaustion, redelivery and cancellation on reset or deletion. |
 | v1.0 | Replay compatibility and migration fixtures. Document hardware, workload, latency and resource measurements against agreed budgets. Rehearse release automation with a failed check, a changed revision and a missing approval. None may publish artifacts. |
-| Post-v1.0 | Give each adapter or extension a reproducible integration case. Test ordering, replay, isolation, bounded execution and failure handling at its boundary. |
+| v1.1 | Replay delivery, lost acknowledgements and redelivery with a controlled transport. Check isolation, queue limits and reset during delivery. Exercise the selected protocol with a real client. |
+| v1.2 | Repeat evaluations on identical inputs. Test missing values, numeric limits and exhaustion of the operation budget. Compare all staged state before and after a failed action. |
+| v1.3 | Pin the extension version in each replay fixture. Reject incompatible versions and unsupported capabilities. Inject failure after a staged write and verify rollback. |
+| v1.4 | Run the same normalized events through HTTP and the proposed adapter. Compare state, ordering and failures. Test ambiguous mappings, malformed frames and size limits at the adapter boundary. |
+| v1.5+ | If justified, model ownership changes with controlled delays, partitions and restarts. Replay against multiple processes and verify that stale owners cannot commit or start new effects. |
+
+These [future milestone proposals](docs/roadmap.md) carry forward the same verification rule. Capture the ordered inputs, clock advances, scenario revision and external outcomes needed for replay. Compare committed decisions separately from transport timing. Preserve a minimal failure case for each new boundary.
 
 Every release runs the applicable earlier regression suite in addition to its new tests. Use fast, deterministic checks during routine development and CI. Introduce larger seeded simulation campaigns as the engine gains meaningful state and concurrency. The exact test runner, property-testing library, CI platform, seed budget and scheduling strategy are implementation decisions.
 
