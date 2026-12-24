@@ -94,6 +94,33 @@ fn image_contract() {
         docker(&["image", "inspect", "--format", "{{.Config.User}}", IMAGE]),
         "10001:10001"
     );
+    let (policy, headers) = super::shared::setup();
+    let dir = super::workspace::Temp::new("container");
+    std::fs::write(dir.path(), policy.to_string()).unwrap();
+    let mount = format!(
+        "type=bind,source={},target=/etc/bis/policy.json,readonly",
+        dir.path()
+    );
+    let shared = Container::mounted(
+        None,
+        &[
+            "--config",
+            "/etc/bis/authentication.yaml",
+            "--shared",
+            "/etc/bis/policy.json",
+        ],
+        Some(&mount),
+    );
+    let addr = shared.address();
+    assert_eq!(
+        super::send(addr, "POST /admin/v1/instances", "", "").status,
+        401
+    );
+    assert_eq!(
+        super::send(addr, "POST /admin/v1/instances", &headers[2], "").status,
+        201
+    );
+    drop(shared);
     let bundled = Container::start(None);
     check_reporting(bundled.address());
     let mounted = Container::start(Some("matching.yaml"));

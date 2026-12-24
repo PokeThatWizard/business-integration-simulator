@@ -16,10 +16,19 @@ struct Args {
     /// Path to a schema 1, 2 or 3 YAML scenario
     #[arg(
         long,
-        required_unless_present = "import_openapi",
+        required_unless_present_any = ["import_openapi","generate_key","init_shared"],
         conflicts_with = "import_openapi"
     )]
     config: Option<PathBuf>,
+    /// Print a new simulator key and its SHA-256 digest as JSON
+    #[arg(long, exclusive = true)]
+    generate_key: bool,
+    /// Create a new shared policy and print its administrator key once
+    #[arg(long, exclusive = true)]
+    init_shared: Option<PathBuf>,
+    /// Require simulator credentials using this local JSON policy
+    #[arg(long, requires = "config", conflicts_with = "update_openapi")]
+    shared: Option<PathBuf>,
     /// Generate an editable managed scenario from a local OpenAPI file
     #[arg(long,requires="output",conflicts_with_all=["openapi","strict"])]
     import_openapi: Option<PathBuf>,
@@ -73,6 +82,21 @@ fn read(file: &std::path::Path) -> Result<String, String> {
 }
 
 async fn run(args: Args) -> Result<(), String> {
+    if args.generate_key || args.init_shared.is_some() {
+        let (key, hash) = business_integration_simulator::generate_key()?;
+        if let Some(path) = args.init_shared {
+            let policy = serde_json::json!({"users":[{"name":"admin","role":"admin","key_sha256":hash}],
+                "instances_per_user":4,"requests_per_minute":600,"instance_ttl_seconds":86400,"destinations":[]});
+            let text = serde_json::to_string_pretty(&policy).map_err(|e| e.to_string())?;
+            File::create_new(&path)
+                .and_then(|mut f| writeln!(f, "{text}"))
+                .map_err(|e| format!("{}: {e}", path.display()))?;
+            println!("{key}");
+        } else {
+            println!("{}", serde_json::json!({"key":key,"key_sha256":hash}));
+        }
+        return Ok(());
+    }
     if let Some(output) = args.output {
         let document = if let Some(input) = args.import_openapi {
             import_openapi(&read(&input)?).map_err(|e| format!("{}: {e}", input.display()))?
@@ -94,6 +118,7 @@ async fn run(args: Args) -> Result<(), String> {
         external.as_deref(),
         args.strict,
         WorkspaceOptions {
+            shared: args.shared.as_deref().map(read).transpose()?,
             database: args.database,
             database_limit_mib: args.database_limit_mib,
             history_limit: args.history_limit,

@@ -1,3 +1,5 @@
+mod access;
+pub use access::generate_key;
 mod actions;
 mod catalog;
 mod config;

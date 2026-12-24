@@ -7,7 +7,7 @@ Use the [receipt retry scenario](../examples/resilience.yaml) to reproduce a los
 From a clean source checkout use `cargo run --locked -- --config examples/resilience.yaml --dashboard`. With a downloaded binary use `./bis --config examples/resilience.yaml --dashboard` or `.\bis.exe` on Windows. The same template is available as **Receipt retries** in the [designer](http://127.0.0.1:8080/dashboard/designer). For Docker use the following command and run the client from a folder containing [examples/verify.json](../examples/verify.json).
 
 ```sh
-docker run --rm --init --read-only -p 127.0.0.1:8080:8080 ghcr.io/pokethatwizard/business-integration-simulator:0.8.0 --dashboard --config /etc/bis/resilience.yaml
+docker run --rm --init --read-only -p 127.0.0.1:8080:8080 ghcr.io/pokethatwizard/business-integration-simulator:0.9.0 --dashboard --config /etc/bis/resilience.yaml
 ```
 
 Use one fresh server and run the commands below individually in Bash. If you used **Save & run**, skip instance creation and substitute its actual ID. The first report POST intentionally fails at the transport layer. Disable automatic retries for this walkthrough. Continue to the second POST even when curl reports a failed transfer.

@@ -1,0 +1,59 @@
+schema_version: 3
+name: authentication
+initial_data:
+  sessions:
+    demo: { state: idle }
+workflow:
+  clock: virtual
+  events:
+    expire:
+      collection: sessions
+      set: { state: expired }
+routes:
+  - method: POST
+    path: /oauth/token
+    rules:
+      - name: issue
+        when:
+          headers: { Authorization: "Basic ZGVtbzpkZW1v" }
+          record: { collection: sessions, key: demo, field: state, equals: idle }
+        actions:
+          - store: { collection: sessions, key: demo, value: { state: active } }
+          - schedule: { event: expire, key: demo, after_ms: 5000 }
+          - respond: { status: 200, json: { access_token: demo-access, token_type: Bearer, expires_in: 5, refresh_token: demo-refresh } }
+    fallback: { status: 401, json: { error: invalid_client } }
+  - method: POST
+    path: /oauth/refresh
+    rules:
+      - name: refresh
+        when:
+          json: { refresh_token: demo-refresh }
+          record: { collection: sessions, key: demo, field: state, equals: expired }
+        actions:
+          - store: { collection: sessions, key: demo, value: { state: renewed } }
+          - schedule: { event: expire, key: demo, after_ms: 5000 }
+          - respond: { status: 200, json: { access_token: demo-renewed, token_type: Bearer, expires_in: 5 } }
+    fallback: { status: 400, json: { error: invalid_grant } }
+  - method: POST
+    path: /reports
+    rules:
+      - name: api-key
+        priority: 30
+        when: { headers: { X-API-Key: demo-key } }
+        actions: [{ respond: { status: 202, json: { accepted: true } } }]
+      - name: first-token
+        priority: 20
+        when:
+          headers: { Authorization: "Bearer demo-access" }
+          record: { collection: sessions, key: demo, field: state, equals: active }
+        actions: [{ respond: { status: 202, json: { accepted: true } } }]
+      - name: refreshed-token
+        priority: 10
+        when:
+          headers: { Authorization: "Bearer demo-renewed" }
+          record: { collection: sessions, key: demo, field: state, equals: renewed }
+        actions: [{ respond: { status: 202, json: { accepted: true } } }]
+      - name: read-only
+        when: { headers: { Authorization: "Bearer demo-reader" } }
+        actions: [{ respond: { status: 403, json: { error: insufficient_scope } } }]
+    fallback: { status: 401, json: { error: invalid_token } }

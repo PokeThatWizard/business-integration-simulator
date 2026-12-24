@@ -19,9 +19,11 @@ use std::{collections::BTreeSet, error::Error, sync::Arc};
 use crate::{instances::timestamp, openapi, schema::Warning, workflow::Control};
 use serde::Serialize;
 
+use crate::access::{Role, Shared, User};
 pub struct Workspace(Runtime);
 
 pub struct WorkspaceOptions {
+    pub shared: Option<String>,
     pub database: Option<std::path::PathBuf>,
     pub database_limit_mib: u32,
     pub history_limit: u32,
@@ -43,7 +45,8 @@ impl Workspace {
             if options.dashboard {
                 return Err("--dashboard requires schema 2 or 3".into());
             }
-            if options.database.is_some()
+            if options.shared.is_some()
+                || options.database.is_some()
                 || options.catalog
                 || options.catalog_webhooks
                 || options.history_ttl_seconds.is_some()
@@ -62,19 +65,28 @@ impl Workspace {
             count: options.history_limit as usize,
             ttl_ms: options.history_ttl_seconds.map(|n| u64::from(n) * 1000),
         };
+        let shared = options.shared.as_deref().map(Shared::load).transpose()?;
         let policy = Policy {
+            destinations: shared.as_ref().map(|s| s.destinations.clone()),
             strict,
             webhooks: options.catalog_webhooks,
         };
-        let (instances, catalog) = if let Some(path) = options.database {
-            let identity =
-                serde_json::to_string(&(text, external, strict)).map_err(|e| e.to_string())?;
+        policy.check(&scenario)?;
+        let (mut instances, catalog) = if let Some(path) = options.database {
+            let identity = if shared.is_some() {
+                serde_json::to_string(&("shared-v1", text, external, strict))
+            } else {
+                serde_json::to_string(&(text, external, strict))
+            }
+            .map_err(|e| e.to_string())?;
             let (store, state) = Store::open(&path, &identity, options.database_limit_mib)?;
-            Registry::recover(&scenario, Arc::new(store), retention, policy, state)?
+            Registry::recover(&scenario, Arc::new(store), retention, policy.clone(), state)?
         } else {
             (Registry::memory(retention), Catalog::default())
         };
+        instances.destinations = policy.destinations.clone();
         Ok(Self(Runtime {
+            shared,
             scenario,
             instances,
             catalog,
@@ -92,16 +104,32 @@ impl Workspace {
 
     /// Call after binding, inside the Tokio runtime.
     pub fn into_router(self) -> Result<Router, String> {
-        self.0.instances.resume()?;
-        Ok(Router::new()
-            .fallback(dispatch)
-            .with_state(Arc::new(self.0)))
+        let runtime = Arc::new(self.0);
+        if runtime.shared.is_some() {
+            runtime
+                .instances
+                .expire()
+                .map_err(|_| "cannot expire instances")?;
+            let weak = Arc::downgrade(&runtime);
+            tokio::spawn(async move {
+                loop {
+                    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                    let Some(runtime) = weak.upgrade() else { break };
+                    if runtime.instances.expire().is_err() {
+                        eprintln!("bis: instance expiration failed");
+                    }
+                }
+            });
+        }
+        runtime.instances.resume()?;
+        Ok(Router::new().fallback(dispatch).with_state(runtime))
     }
 }
 
 const MAX_DELAYS: usize = 64;
 
 struct Runtime {
+    shared: Option<Shared>,
     delays: tokio::sync::Semaphore,
     catalog: Catalog,
     policy: Policy,
@@ -128,11 +156,13 @@ fn router(scenario: Scenario, dashboard: bool) -> Router {
     Router::new()
         .fallback(dispatch)
         .with_state(Arc::new(Runtime {
+            shared: None,
             instances: Registry::default(),
             catalog: Catalog::default(),
             policy: Policy {
                 strict: scenario.contract.as_ref().is_some_and(|c| c.strict),
                 webhooks: false,
+                destinations: None,
             },
             enable_catalog: dashboard,
             scenario,
@@ -266,7 +296,13 @@ fn parse_id(text: &str) -> Result<u64, Failure> {
         .ok_or(Failure(404, "instance_not_found"))
 }
 
-fn admin(runtime: &Runtime, path: &str, method: &str, body: &[u8]) -> Result<Response, Failure> {
+fn admin(
+    runtime: &Runtime,
+    principal: Option<(&Shared, &User)>,
+    path: &str,
+    method: &str,
+    body: &[u8],
+) -> Result<Response, Failure> {
     let registry = &runtime.instances;
     let seed = runtime
         .scenario
@@ -279,6 +315,29 @@ fn admin(runtime: &Runtime, path: &str, method: &str, body: &[u8]) -> Result<Res
         return Err(Failure(404, "route_not_found"));
     }
     let ok = StatusCode::OK;
+    if let Some((shared, user)) = principal {
+        match (resource, method) {
+            ((Some("session"), None, None), "GET") if body.is_empty() => {
+                return json(ok, shared.session(user));
+            }
+            ((Some("audit"), None, None), "GET") if body.is_empty() => {
+                return json(ok, shared.audit()?);
+            }
+            ((Some("instances"), Some(id), Some("access")), "PUT") => {
+                let grant =
+                    serde_json::from_slice(body).map_err(|_| Failure(400, "invalid_readers"))?;
+                shared.validate(&grant)?;
+                return json(ok, registry.share(parse_id(id)?, grant)?);
+            }
+            ((Some("instances"), Some(id), Some("redeliver")), "POST") if body.is_empty() => {
+                registry.redeliver(parse_id(id)?)?;
+                return Ok(StatusCode::ACCEPTED.into_response());
+            }
+            _ => (),
+        }
+    } else if path == "session" && method == "GET" && body.is_empty() {
+        return json(ok, serde_json::json!({"shared":false}));
+    }
     if let (Some("instances"), Some(id), Some("verify")) = resource {
         if method != "POST" {
             return Ok(wrong_method("POST"));
@@ -299,6 +358,9 @@ fn admin(runtime: &Runtime, path: &str, method: &str, body: &[u8]) -> Result<Res
             )
         }
         ((Some("instances"), None, None), "POST") => {
+            if principal.is_some() {
+                registry.expire()?;
+            }
             if !body.is_empty() {
                 let input: serde_json::Value =
                     serde_json::from_slice(body).map_err(|_| Failure(400, "invalid_json"))?;
@@ -308,7 +370,7 @@ fn admin(runtime: &Runtime, path: &str, method: &str, body: &[u8]) -> Result<Res
                     && input.as_object().is_some_and(|o| o.len() == 2)
                 {
                     let pinned = runtime.catalog.get(name, Some(rev))?;
-                    return json(StatusCode::CREATED, registry.launch(pinned)?);
+                    return json(StatusCode::CREATED, registry.launch(pinned, principal)?);
                 }
                 if input != serde_json::json!({})
                     && input != serde_json::json!({"scenario":runtime.scenario.name})
@@ -318,10 +380,12 @@ fn admin(runtime: &Runtime, path: &str, method: &str, body: &[u8]) -> Result<Res
             }
             json(
                 StatusCode::CREATED,
-                registry.create(seed, &runtime.scenario.name)?,
+                registry.create_bound(seed, &runtime.scenario.name, None, principal)?,
             )
         }
-        ((Some("instances"), None, None), "GET") => json(ok, registry.list()?),
+        ((Some("instances"), None, None), "GET") => {
+            json(ok, registry.list(principal.map(|(_, u)| u))?)
+        }
         ((Some("instances"), None, None), _) => Ok(wrong_method("GET, POST")),
         ((Some("instances"), Some(id), None), "GET") => json(ok, registry.inspect(parse_id(id)?)?),
         ((Some("instances"), Some(id), None), "DELETE") => {
@@ -397,8 +461,16 @@ fn admin(runtime: &Runtime, path: &str, method: &str, body: &[u8]) -> Result<Res
     }
 }
 
-async fn read_body(body: Body) -> Result<axum::body::Bytes, Failure> {
-    to_bytes(body, MAX_BYTES).await.map_err(|e| {
+async fn read_body(runtime: &Runtime, body: Body) -> Result<axum::body::Bytes, Failure> {
+    let read = to_bytes(body, MAX_BYTES);
+    let result = if runtime.shared.is_some() {
+        tokio::time::timeout(std::time::Duration::from_secs(30), read)
+            .await
+            .map_err(|_| Failure(408, "body_timeout"))?
+    } else {
+        read.await
+    };
+    result.map_err(|e| {
         if e.source()
             .is_some_and(|e| e.is::<http_body_util::LengthLimitError>())
         {
@@ -496,6 +568,7 @@ fn dashboard_asset(path: &str, method: &str, body: &[u8]) -> Result<Response, Fa
             ("text/html; charset=utf-8", include_str!("dashboard.html"))
         }
         "/dashboard/style.css" => ("text/css; charset=utf-8", include_str!("style.css")),
+        "/dashboard/access.js" => ("text/javascript; charset=utf-8", include_str!("access.js")),
         "/dashboard/app.js" => ("text/javascript; charset=utf-8", include_str!("app.js")),
         _ => return Err(Failure(404, "route_not_found")),
     };
@@ -531,7 +604,7 @@ async fn design(
     if method != allowed {
         return Ok(wrong_method(allowed));
     }
-    let bytes = read_body(body).await?;
+    let bytes = read_body(runtime, body).await?;
     let source = if let Some(text) = template {
         if !bytes.is_empty() {
             return Err(Failure(400, "unexpected_body"));
@@ -577,7 +650,7 @@ async fn catalog(
     method: &str,
     body: Body,
 ) -> Result<Response, Failure> {
-    let bytes = read_body(body).await?;
+    let bytes = read_body(runtime, body).await?;
     if method != "PUT" && !bytes.is_empty() {
         return Err(Failure(400, "unexpected_body"));
     }
@@ -615,7 +688,7 @@ async fn catalog(
                         .clone()
                         .try_acquire_owned()
                         .map_err(|_| Failure(503, "designer_busy"))?;
-                    let policy = runtime.policy;
+                    let policy = runtime.policy.clone();
                     let result = tokio::task::spawn_blocking(move || {
                         let _slot = slot;
                         let source =
@@ -666,13 +739,119 @@ async fn dispatch(State(runtime): State<Arc<Runtime>>, request: Request) -> Resp
 }
 
 async fn serve(runtime: &Runtime, request: Request) -> Result<Response, Failure> {
+    let path = request.uri().path();
+    if runtime.scenario.initial.is_some()
+        && matches!(path, "/healthz" | "/readyz")
+        && request.method() == "GET"
+    {
+        return Ok(StatusCode::NO_CONTENT.into_response());
+    }
+    let Some(shared) = &runtime.shared else {
+        return authorized(runtime, request, None).await;
+    };
+    if runtime.dashboard && (path == "/dashboard" || path.starts_with("/dashboard/")) {
+        return authorized(runtime, request, None).await;
+    }
+    let user = match shared.authenticate(request.headers()) {
+        Ok(user) => user,
+        Err(error) => {
+            shared.log(None, "authenticate", None, 401);
+            return Err(error);
+        }
+    };
+    let (operation, id) = audit_target(path, request.method().as_str());
+    let result = match shared
+        .admit(user)
+        .and_then(|_| authorize(runtime, user, path, request.method().as_str()))
+    {
+        Ok(()) => match user.slots.try_acquire() {
+            Ok(_permit) => authorized(runtime, request, Some((shared, user))).await,
+            Err(_) => Err(Failure(429, "concurrency_limit")),
+        },
+        Err(error) => Err(error),
+    };
+    let mut response = result.unwrap_or_else(failure);
+    shared.log(Some(user), operation, id, response.status().as_u16());
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("no-store"),
+    );
+    Ok(response)
+}
+
+fn audit_target(path: &str, method: &str) -> (&'static str, Option<u64>) {
+    let Some(admin) = path.strip_prefix("/admin/v1/") else {
+        return (
+            "simulate",
+            path.strip_prefix("/instances/")
+                .and_then(|s| s.split('/').next()?.parse().ok()),
+        );
+    };
+    let mut parts = admin.split('/');
+    let resource = parts.next();
+    let id = parts.next().and_then(|s| s.parse().ok());
+    let operation = match (resource, parts.next(), method) {
+        (Some("instances"), Some("access"), _) => "share",
+        (Some("instances"), Some("controls"), _) => "control",
+        (Some("instances"), Some("reset"), _) => "reset",
+        (Some("instances"), Some("redeliver"), _) => "redeliver",
+        (Some("instances"), Some("interactions"), "DELETE") => "clear",
+        (Some("instances"), None, "POST") => "create",
+        (Some("instances"), None, "DELETE") => "delete",
+        (Some("scenarios"), _, "DELETE") => "delete_scenario",
+        (Some("scenarios"), _, "PUT") => "save_scenario",
+        (Some("designer"), _, _) => "design",
+        _ => "inspect",
+    };
+    (operation, id)
+}
+
+fn authorize(runtime: &Runtime, user: &User, path: &str, method: &str) -> Result<(), Failure> {
+    let forbidden = || Failure(403, "forbidden");
+    if let Some(prefix) = path.strip_prefix("/instances/") {
+        let id = parse_id(prefix.split('/').next().unwrap_or_default())?;
+        return runtime.instances.authorize(id, user, true);
+    }
+    let admin = path
+        .strip_prefix("/admin/v1/")
+        .ok_or(Failure(404, "route_not_found"))?;
+    if let Some(prefix) = admin.strip_prefix("instances/") {
+        let mut parts = prefix.split('/');
+        let id = parse_id(parts.next().unwrap_or_default())?;
+        let read = method == "GET" || (method == "POST" && parts.next() == Some("verify"));
+        return runtime.instances.authorize(id, user, !read);
+    }
+    match (admin, method) {
+        ("instances" | "workspace" | "session" | "scenarios", "GET") => Ok(()),
+        ("instances", "POST") if user.role != Role::Viewer => Ok(()),
+        ("audit", "GET") if user.role == Role::Admin => Ok(()),
+        (s, _)
+            if user.designer()
+                && (s.starts_with("designer/")
+                    || s.starts_with("scenarios/")
+                    || s == "scenarios") =>
+        {
+            Ok(())
+        }
+        _ => Err(forbidden()),
+    }
+}
+
+async fn authorized(
+    runtime: &Runtime,
+    mut request: Request,
+    principal: Option<(&Shared, &User)>,
+) -> Result<Response, Failure> {
+    if principal.is_some() {
+        request.headers_mut().remove("x-bis-key");
+    }
     let (parts, body) = request.into_parts();
     let method = parts.method.as_str();
     let path = parts.uri.path();
     let scenario = &runtime.scenario;
     let (path, ticket) = if scenario.initial.is_some() {
         if runtime.dashboard && (path == "/dashboard" || path.starts_with("/dashboard/")) {
-            return dashboard_asset(path, method, &read_body(body).await?);
+            return dashboard_asset(path, method, &read_body(runtime, body).await?);
         }
         if let Some(admin_path) = path.strip_prefix("/admin/v1/") {
             if runtime.enable_catalog
@@ -698,7 +877,7 @@ async fn serve(runtime: &Runtime, request: Request) -> Result<Response, Failure>
                 if !scenario.initial.as_ref().is_some_and(|s| s.flow.is_some()) {
                     return Err(Failure(404, "route_not_found"));
                 }
-                let bytes = read_body(body).await?;
+                let bytes = read_body(runtime, body).await?;
                 if bytes.iter().find(|b| !b.is_ascii_whitespace()) != Some(&b'{') {
                     return Err(Failure(400, "invalid_control"));
                 }
@@ -706,7 +885,12 @@ async fn serve(runtime: &Runtime, request: Request) -> Result<Response, Failure>
                     serde_json::from_slice(&bytes).map_err(|_| Failure(400, "invalid_control"))?;
                 return json(StatusCode::OK, ticket.control(input)?);
             }
-            return admin(runtime, admin_path, method, &read_body(body).await?);
+            let bytes = read_body(runtime, body).await?;
+            // A reader grant may have been revoked while the body was in flight.
+            if let Some((_, user)) = principal {
+                authorize(runtime, user, path, method)?;
+            }
+            return admin(runtime, principal, admin_path, method, &bytes);
         }
         let prefix = path
             .strip_prefix("/instances/")
@@ -724,7 +908,7 @@ async fn serve(runtime: &Runtime, request: Request) -> Result<Response, Failure>
     let pinned = ticket.as_ref().and_then(|t| t.pinned.clone());
     let scenario = pinned.as_ref().map_or(scenario, |p| &p.scenario);
     // Never hold a lock while waiting for the client. A reset invalidates this ticket.
-    let bytes = read_body(body).await;
+    let bytes = read_body(runtime, body).await;
     let mut allow = None;
     let mut pattern = None;
     let mut warnings = Vec::new();
@@ -812,6 +996,7 @@ mod tests {
             None,
             false,
             WorkspaceOptions {
+                shared: None,
                 database: None,
                 database_limit_mib: 512,
                 history_limit: 256,

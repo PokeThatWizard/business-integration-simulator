@@ -1,3 +1,4 @@
+use crate::access::{Access, Grant, Role, Shared, User};
 use crate::{
     Scenario,
     catalog::{Policy, Revision},
@@ -34,6 +35,7 @@ type Handle = Arc<Mutex<Option<Instance>>>;
 
 #[derive(Default)]
 pub(crate) struct Registry {
+    pub destinations: Option<Arc<webhook::Destinations>>,
     handles: Mutex<Handles>,
     store: Option<Arc<Store>>,
     retention: Retention,
@@ -46,6 +48,8 @@ struct Handles {
 }
 
 struct Instance {
+    access: Option<Access>,
+    failed: Option<Notice>,
     epoch: Instant,
     offset: u64,
     pinned: Option<Arc<Revision>>,
@@ -63,6 +67,10 @@ struct Instance {
 
 #[derive(Serialize)]
 pub(crate) struct Summary {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    access: Option<Access>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    redeliverable: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     revision: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -100,6 +108,8 @@ impl Default for Retention {
 
 #[derive(Serialize, Deserialize)]
 struct StoredInstance {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    access: Option<Access>,
     generation: u64,
     sequence: u64,
     history: VecDeque<Interaction>,
@@ -111,6 +121,7 @@ impl Instance {
     fn persist(&self, create: bool) -> Result<(), Failure> {
         if let Some(store) = &self.store {
             let state = StoredInstance {
+                access: self.access.clone(),
                 generation: self.generation,
                 sequence: self.sequence,
                 history: self.history.clone(),
@@ -180,6 +191,8 @@ impl Instance {
         registry: &Registry,
     ) -> Self {
         Self {
+            access: None,
+            failed: None,
             workers: Workers::default(),
             epoch: Instant::now(),
             offset: 0,
@@ -196,8 +209,16 @@ impl Instance {
         }
     }
 
+    fn expired(&self) -> bool {
+        self.access
+            .as_ref()
+            .is_some_and(|a| timestamp() >= a.expires_ms)
+    }
+
     fn summary(&self) -> Summary {
         Summary {
+            access: self.access.clone(),
+            redeliverable: self.failed.is_some(),
             revision: self.pinned.as_ref().map(|r| r.revision),
             workflow: self.data.flow.as_ref().map(|f| f.status()),
             scenario: self.scenario.clone(),
@@ -305,7 +326,9 @@ fn try_current<T>(
 ) -> Option<Result<T, Failure>> {
     let handle = handle.upgrade()?;
     let mut slot = handle.lock().ok()?;
-    let instance = slot.as_mut().filter(|i| i.generation == generation)?;
+    let instance = slot
+        .as_mut()
+        .filter(|i| i.generation == generation && !i.expired())?;
     Some(instance.transaction(action))
 }
 
@@ -329,15 +352,30 @@ async fn timer(handle: WeakHandle, generation: u64, wake: Arc<Notify>) {
     }
 }
 
-async fn deliveries(handle: WeakHandle, mut receiver: mpsc::Receiver<Notice>) {
+async fn deliveries(
+    handle: WeakHandle,
+    mut receiver: mpsc::Receiver<Notice>,
+    destinations: Option<Arc<webhook::Destinations>>,
+) {
     while let Some(notice) = receiver.recv().await {
-        if try_current(&handle, notice.generation, |_| ()).is_none() {
-            break;
+        for attempt in 1..=5 {
+            if current(&handle, notice.generation, |_| ()).is_none() {
+                return;
+            }
+            let (result, delay) = webhook::deliver(&notice, destinations.as_deref(), attempt).await;
+            if current(&handle, notice.generation, |i| {
+                i.delivery_result(&notice, result);
+                if delay.is_none() && !(200..300).contains(&result.0) && destinations.is_some() {
+                    i.failed = Some(notice.clone());
+                }
+            })
+            .is_none()
+            {
+                break;
+            }
+            let Some(delay) = delay else { break };
+            tokio::time::sleep(delay).await;
         }
-        let result = webhook::deliver(&notice).await;
-        current(&handle, notice.generation, |i| {
-            i.delivery_result(&notice, result)
-        });
     }
 }
 
@@ -360,7 +398,8 @@ struct Entry<'a> {
 }
 
 impl Instance {
-    fn start(&mut self, handle: &Handle) {
+    fn start(&mut self, handle: &Handle, destinations: Option<Arc<webhook::Destinations>>) {
+        self.failed = None;
         self.workers = Workers::default();
         self.epoch = Instant::now();
         self.offset = self.data.flow.as_ref().map_or(0, |f| f.now);
@@ -377,8 +416,10 @@ impl Instance {
         if flow.definition.events.values().any(|e| e.webhook.is_some()) {
             let (sender, receiver) = mpsc::channel(64);
             workers.sender = Some(sender);
-            workers.delivery =
-                Some(tokio::spawn(deliveries(Arc::downgrade(handle), receiver)).abort_handle());
+            workers.delivery = Some(
+                tokio::spawn(deliveries(Arc::downgrade(handle), receiver, destinations))
+                    .abort_handle(),
+            );
         }
     }
 
@@ -514,7 +555,7 @@ impl Registry {
         }
         let catalog = crate::catalog::Catalog::recover(
             store.clone(),
-            policy,
+            policy.clone(),
             state.last_revision,
             state.catalog,
         )?;
@@ -543,6 +584,10 @@ impl Registry {
             let seed = scenario.initial.clone().unwrap_or_default();
             let data = seed.restore(saved.records, scenario.routes.len())?;
             let mut instance = Instance::new(id, &name, data, pinned, &registry);
+            if saved.access.is_some() != policy.destinations.is_some() {
+                return Err("invalid instance access".into());
+            }
+            instance.access = saved.access;
             instance.generation = saved.generation;
             instance.sequence = saved.sequence;
             instance.history = saved.history;
@@ -574,30 +619,37 @@ impl Registry {
         let handles = self.handles.lock().map_err(|_| "registry unavailable")?;
         for handle in handles.live.values() {
             if let Some(i) = handle.lock().map_err(|_| "instance unavailable")?.as_mut() {
-                i.start(handle);
+                i.start(handle, self.destinations.clone());
             }
         }
         Ok(())
     }
 
+    #[cfg(test)]
     pub fn create(&self, seed: &Records, scenario: &str) -> Result<Summary, Failure> {
-        self.create_bound(seed, scenario, None)
+        self.create_bound(seed, scenario, None, None)
     }
 
-    pub fn launch(&self, revision: Arc<Revision>) -> Result<Summary, Failure> {
+    pub fn launch(
+        &self,
+        revision: Arc<Revision>,
+        principal: Option<(&Shared, &User)>,
+    ) -> Result<Summary, Failure> {
         let empty = Records::default();
         self.create_bound(
             revision.scenario.initial.as_ref().unwrap_or(&empty),
             &revision.scenario.name,
             Some(revision.clone()),
+            principal,
         )
     }
 
-    fn create_bound(
+    pub fn create_bound(
         &self,
         seed: &Records,
         scenario: &str,
         pinned: Option<Arc<Revision>>,
+        principal: Option<(&Shared, &User)>,
     ) -> Result<Summary, Failure> {
         let mut handles = self.handles.lock().map_err(|_| UNAVAILABLE)?;
         if handles.live.len() >= MAX_INSTANCES {
@@ -605,13 +657,30 @@ impl Registry {
         }
         let id = handles.sequence.checked_add(1).ok_or(EXHAUSTED)?;
         let mut instance = Instance::new(id, scenario, seed.clone(), pinned, self);
+        if let Some((shared, user)) = principal {
+            let mut count = 0;
+            for h in handles.live.values() {
+                let slot = h.lock().map_err(|_| UNAVAILABLE)?;
+                if slot
+                    .as_ref()
+                    .and_then(|i| i.access.as_ref())
+                    .is_some_and(|a| a.owner == user.name)
+                {
+                    count += 1;
+                }
+            }
+            if count >= shared.limit {
+                return Err(Failure(409, "user_instance_limit"));
+            }
+            instance.access = Some(shared.access(user));
+        }
         instance.persist(true)?;
         handles.sequence = id;
         let handle = Arc::new(Mutex::new(None));
         let result = instance.summary();
         {
             let mut slot = handle.lock().map_err(|_| UNAVAILABLE)?;
-            instance.start(&handle);
+            instance.start(&handle, self.destinations.clone());
             *slot = Some(instance);
         }
         handles.live.insert(id, handle);
@@ -635,14 +704,83 @@ impl Registry {
     ) -> Result<T, Failure> {
         let handle = self.handle(id)?;
         let mut slot = handle.lock().map_err(|_| UNAVAILABLE)?;
-        let i = slot.as_mut().ok_or(NOT_FOUND)?;
+        let i = slot.as_mut().filter(|i| !i.expired()).ok_or(NOT_FOUND)?;
         i.transaction(|i| {
             i.sync_clock();
             f(i)
         })?
     }
 
-    pub fn list(&self) -> Result<Vec<Summary>, Failure> {
+    pub fn expire(&self) -> Result<(), Failure> {
+        let mut ids = Vec::new();
+        {
+            let handles = self.handles.lock().map_err(|_| UNAVAILABLE)?;
+            for (&id, handle) in &handles.live {
+                if handle
+                    .lock()
+                    .map_err(|_| UNAVAILABLE)?
+                    .as_ref()
+                    .is_some_and(Instance::expired)
+                {
+                    ids.push(id);
+                }
+            }
+        }
+        for id in ids {
+            match self.delete(id) {
+                Ok(()) | Err(Failure(404, _)) => (),
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
+    }
+
+    pub fn authorize(&self, id: u64, user: &User, write: bool) -> Result<(), Failure> {
+        let handle = self.handle(id)?;
+        let slot = handle.lock().map_err(|_| UNAVAILABLE)?;
+        let access = slot
+            .as_ref()
+            .filter(|i| !i.expired())
+            .and_then(|i| i.access.as_ref())
+            .filter(|a| a.visible(user))
+            .ok_or(NOT_FOUND)?;
+        if write && (user.role == Role::Viewer || !access.owner(user)) {
+            return Err(Failure(403, "forbidden"));
+        }
+        Ok(())
+    }
+
+    pub fn share(&self, id: u64, grant: Grant) -> Result<Summary, Failure> {
+        let handle = self.handle(id)?;
+        let mut slot = handle.lock().map_err(|_| UNAVAILABLE)?;
+        let i = slot.as_mut().filter(|i| !i.expired()).ok_or(NOT_FOUND)?;
+        let mut access = i.access.clone().ok_or(NOT_FOUND)?;
+        access.readers = grant.readers;
+        let old = i.access.replace(access);
+        if let Err(error) = i.persist(false) {
+            i.access = old;
+            return Err(error);
+        }
+        Ok(i.summary())
+    }
+
+    pub fn redeliver(&self, id: u64) -> Result<(), Failure> {
+        let handle = self.handle(id)?;
+        let mut slot = handle.lock().map_err(|_| UNAVAILABLE)?;
+        let i = slot.as_mut().filter(|i| !i.expired()).ok_or(NOT_FOUND)?;
+        let notice = i
+            .failed
+            .as_ref()
+            .ok_or(Failure(409, "no_failed_delivery"))?;
+        let sender = i.workers.sender.as_ref().ok_or(UNAVAILABLE)?;
+        sender
+            .try_send(notice.clone())
+            .map_err(|_| Failure(503, "webhook_queue_full"))?;
+        i.failed = None;
+        Ok(())
+    }
+
+    pub fn list(&self, user: Option<&User>) -> Result<Vec<Summary>, Failure> {
         let handles: Vec<_> = self
             .handles
             .lock()
@@ -654,6 +792,11 @@ impl Registry {
         let mut result = Vec::new();
         for handle in handles {
             if let Some(instance) = handle.lock().map_err(|_| UNAVAILABLE)?.as_mut() {
+                if instance.expired()
+                    || user.is_some_and(|u| !instance.access.as_ref().is_some_and(|a| a.visible(u)))
+                {
+                    continue;
+                }
                 result.push(instance.transaction(|i| {
                     i.sync_clock();
                     i.summary()
@@ -710,7 +853,7 @@ impl Registry {
     pub fn reset(&self, id: u64, seed: &Records) -> Result<Summary, Failure> {
         let handle = self.handle(id)?;
         let mut slot = handle.lock().map_err(|_| UNAVAILABLE)?;
-        let i = slot.as_mut().ok_or(NOT_FOUND)?;
+        let i = slot.as_mut().filter(|i| !i.expired()).ok_or(NOT_FOUND)?;
         let generation = i.generation.checked_add(1).ok_or(EXHAUSTED)?;
         i.transaction(|i| {
             i.generation = generation;
@@ -719,7 +862,7 @@ impl Registry {
                 |r| r.scenario.initial.clone().unwrap_or_default(),
             );
         })?;
-        i.start(&handle);
+        i.start(&handle, self.destinations.clone());
         Ok(i.summary())
     }
 
@@ -748,7 +891,7 @@ impl Registry {
         let handle = self.handle(id)?;
         let (generation, pinned) = {
             let slot = handle.lock().map_err(|_| UNAVAILABLE)?;
-            let instance = slot.as_ref().ok_or(NOT_FOUND)?;
+            let instance = slot.as_ref().filter(|i| !i.expired()).ok_or(NOT_FOUND)?;
             (instance.generation, instance.pinned.clone())
         };
         Ok(Ticket {
@@ -765,7 +908,7 @@ impl Ticket {
         action: impl FnOnce(&mut Instance) -> Result<T, Failure>,
     ) -> Result<T, Failure> {
         let mut slot = self.handle.lock().map_err(|_| UNAVAILABLE)?;
-        let instance = slot.as_mut().ok_or(NOT_FOUND)?;
+        let instance = slot.as_mut().filter(|i| !i.expired()).ok_or(NOT_FOUND)?;
         if instance.generation != self.generation {
             return Err(Failure(409, "instance_reset"));
         }

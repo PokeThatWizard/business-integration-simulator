@@ -20,5 +20,7 @@ examples/**
 !examples/async.yaml
 !examples/outage.yaml
 !examples/webhook.yaml
+!examples/authentication.yaml
+!src/access.js
 !examples/resilience.yaml
 !LICENSE

@@ -92,6 +92,8 @@ Invariants are properties that must hold regardless of which valid sequence of o
 | Invalid configuration is rejected before use. | Generate malformed and internally inconsistent configurations; verify actionable errors. |
 | A contract warning alone does not override configured behavior in warning mode. | Exercise requests that violate the imported API contract but still match configured rules. |
 
+Shared-mode checks must run before request normalization. Treat simulation as a write even on GET. A revoked reader must not regain access by stalling the body. Retry admission and completion must check the generation and wall-clock expiry. Never put simulator keys or receiver credentials in scenario data, audit records or interaction history.
+
 These are progressively implemented invariants. Each becomes a release requirement when its capability becomes available. New features must define additional invariants and identify interactions with existing ones.
 
 ## 6. Layered verification
@@ -146,7 +148,7 @@ Do not weaken an existing test solely to make a new implementation pass. If expe
 
 ## 8. Progressive rollout and release checks
 
-The [release plan](PROJECT_SPEC.md#7-incremental-release-plan) defines product scope. The checks below apply as each capability enters its milestone. Rows from v0.9 onward describe planned verification.
+The [release plan](PROJECT_SPEC.md#7-incremental-release-plan) defines product scope. The checks below apply as each capability enters its milestone. Rows from v1.0 onward describe planned verification.
 
 | Milestone | Verification focus |
 |---|---|
@@ -158,7 +160,7 @@ The [release plan](PROJECT_SPEC.md#7-incremental-release-plan) defines product s
 | v0.6 | Exercise [visual editing and downloads](tests/designer.cjs) on packaged binaries. [Reload and replay](tests/support/designer.rs) identical inputs and compare rule selection, responses and event order. Check that editing a template copy leaves the original intact and that unsupported fields cannot disappear silently. |
 | v0.7 | [Restart with pending work](tests/support/workspace.rs) and compare restored state against the [documented recovery policy](docs/workspace.md#storage-and-recovery). Verify [packaged browser saves](tests/workspace.cjs) and repeat recovery across containers on one volume. Exercise reset, deletion, failed writes and isolated catalog entries. Check retention boundaries, export order and redaction. Repeat the in-memory suite. |
 | v0.8 | Generate overlapping path matches and verify precedence. [Replay faults over real sockets](tests/support/resilience.rs) and check commit order independently of delivery time. Exercise [delay capacity](src/http.rs), restart, incomplete history and [browser verification](tests/workspace.cjs). Check response validation and both passing and failing interaction assertions, including missing or duplicate polls. |
-| v0.9 | Test allowed and denied operations across users and instances. Keep mock authentication separate from management access. Exercise resource limits, HTTPS destination restrictions, retry exhaustion and cancellation on reset or deletion. |
+| v0.9 | [Test allowed and denied operations](tests/support/shared.rs) across users and instances. Keep mock authentication separate from management access. Exercise concurrent limits, [packaged sign-in and exports](tests/shared.cjs), TLS restrictions, exhaustion, redelivery and cancellation on reset or deletion. |
 | v1.0 | Replay compatibility and migration fixtures. Document hardware, workload, latency and resource measurements against agreed budgets. Rehearse release automation with a failed check, a changed revision and a missing approval. None may publish artifacts. |
 | Post-v1.0 | Give each adapter or extension a reproducible integration case. Test ordering, replay, isolation, bounded execution and failure handling at its boundary. |
 

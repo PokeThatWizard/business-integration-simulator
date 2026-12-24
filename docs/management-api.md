@@ -1,6 +1,6 @@
 # Management API v1
 
-Start `bis` with [schema 2](configuration.md#schema-2) or [schema 3](configuration.md#schema-3) to enable this API. The startup file supplies the default scenario. A new workspace starts with no instances. The API has no authentication. See [workspaces](workspace.md) for optional persistence and the scenario catalog. Use only in trusted local or isolated CI environments. Anyone with network access can manage instances.
+Start `bis` with [schema 2](configuration.md#schema-2) or [schema 3](configuration.md#schema-3) to enable this API. The startup file supplies the default scenario. A new workspace starts with no instances. Without [shared mode](shared.md#account-policy) the API has no authentication. See [workspaces](workspace.md) for optional persistence and the scenario catalog. Use only in trusted local or isolated CI environments. In default local mode anyone with network access can manage instances.
 
 ## Operations
 
@@ -49,7 +49,7 @@ Follow the [dashboard walkthrough](../README.md#try-the-dashboard) and open `/da
 - Each collection maps keys to **compact JSON strings**. For example, a stored object appears as `{"reports":{"1":"{\"status\":\"PENDING\"}"}}`. The dashboard displays this exact text to preserve numeric precision. A program can parse each value separately. Storage limits remain [unchanged](configuration.md#schema-2).
 - Only events with `manual: true` appear, mapped to their target collection. Runtime guards still apply. The browser accepts whole-number advances through 9007199254740991 ms on virtual clocks. Use the API for larger values. Schema 2 omits workflow information and has no manual events.
 - Summary, records and bounded ascending history share a single observation after real-clock synchronization. Inspection cannot consume a rule attempt or advance virtual time. The dashboard lists newest entries first and labels generations. External activity requires **Refresh**. A command admitted after reset acts on the current generation.
-- The response uses `Cache-Control: no-store`. Stored values and keys are **unredacted**. Anyone reaching this process can inspect them. Restrict access to trusted synthetic workloads. History keeps the same redaction rules with or without the flag.
+- The response uses `Cache-Control: no-store`. Stored values and keys are **unredacted**. Without shared mode anyone reaching this process can inspect them. Restrict access to trusted synthetic workloads. History keeps the same redaction rules with or without the flag.
 
 ## Isolation and evidence
 
@@ -105,3 +105,5 @@ With [schema 3](configuration.md#schema-3), summaries include `"workflow":{"cloc
 Invalid controls return 400 `invalid_control`. Unknown or non-manual events return 404 `event_not_found`. Advancing a real clock returns 409 `real_clock`. Invalid keys or clock overflow return 422. Manual execution reports event failures directly. Controls acquire a generation ticket before reading input. A concurrent reset can invalidate them with 409 `instance_reset`.
 
 Schema 3 history adds `time_ms` for elapsed workflow time. Event and webhook entries use the event time, set `route` to null and identify the event in `rule`. The `method` field uses `EVENT` for updates and `WEBHOOK` for delivery results. Successful updates report 200 `applied`. Delivery uses the receiver's HTTP status with `delivered` or `webhook_rejected`, or a local 502 `webhook_failed`, 503 `webhook_queue_full` or 504 `webhook_timeout`. Completion order relative to other requests depends on network timing. A reset clears pending jobs, counters and clock while retaining bounded history. A late delivery result cannot enter the new generation.
+
+See [shared mode](shared.md) for session, audit, reader grants, role requirements, expiry, 401, 403 and 429 errors and manual redelivery. Shared summaries include `access` with owner, readers and expiry. A retained failed notice sets `redeliverable` to true. [HTTPS retries](shared.md#https-webhooks) use the same history stream.

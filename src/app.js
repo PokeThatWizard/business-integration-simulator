@@ -4,6 +4,7 @@ const el = id => document.getElementById(id);
 const endpoint = "/admin/v1/instances";
 let current = null;
 let busy = false;
+let session;
 
 function node(tag, text) {
   const item = document.createElement(tag);
@@ -12,12 +13,12 @@ function node(tag, text) {
 }
 
 async function request(path, method = "GET", data, base = endpoint) {
-  const response = await fetch(base + path, {
+  const response = await bisAccess.request(base + path, {
     method, cache: "no-store", mode: "same-origin", signal: AbortSignal.timeout(15000),
     headers: data ? { "Content-Type": "application/json" } : {},
     body: JSON.stringify(data)
   });
-  if (response.status === 204) return;
+  if ([202, 204].includes(response.status)) return;
   const value = await response.json();
   if (!response.ok) throw new Error(response.status + " · " + value.error);
   return value;
@@ -91,6 +92,18 @@ function showSnapshot(snapshot) {
     el("result").textContent = "";
   }
   current = snapshot;
+  const access = summary.access;
+  const readOnly = access && (session.user.role === "viewer" ||
+    (session.user.role !== "admin" && session.user.name !== access.owner));
+  el("sharing").hidden = !access;
+  if (access) {
+    el("ownership").textContent = "Owner " + access.owner + " · expires " +
+      new Date(access.expires_ms).toLocaleString() + (readOnly ? " · read only" : "");
+    el("grants").hidden = readOnly;
+    el("readers").value = access.readers.join(", ");
+    el("redeliver").hidden = !summary.redeliverable;
+    for (const id of ["clear", "reset", "delete"]) el(id).hidden = readOnly;
+  }
   el("scenario").textContent = scenarioLabel(summary);
   if (!same) el("filter").value = "";
   for (const format of ["csv", "json"]) {
@@ -111,7 +124,7 @@ function showSnapshot(snapshot) {
   options("collection", Object.keys(collections).sort(), previous("collection"));
   el("pickers").hidden = !el("collection").length;
   showKeys(previous("key"));
-  el("controls").hidden = !flow;
+  el("controls").hidden = !flow || readOnly;
   el("advance").hidden = flow?.clock !== "virtual";
   el("trigger").hidden = !Object.keys(manual_events).length;
   options("event", Object.keys(manual_events).sort(), previous("event"));
@@ -125,6 +138,7 @@ function message(text, error = false) {
 }
 
 async function refresh(id) {
+  session = await bisAccess.ready;
   const workspace = await request("/admin/v1/workspace", "GET", undefined, "");
   el("mode").textContent = workspace.persistent ? "SQLite workspace" : "In memory · cleared on exit";
   const catalog = await request("/admin/v1/scenarios", "GET", undefined, "");
@@ -133,6 +147,22 @@ async function refresh(id) {
     ...catalog.map(s => new Option(scenarioLabel(s), JSON.stringify({ scenario: s.name, revision: s.revision }))));
   if ([...el("catalog").options].some(o => o.value === previous)) el("catalog").value = previous;
   const instances = await request("");
+  if (session.shared) {
+    const { user, users, instances_per_user, requests_per_minute } = session;
+    const count = instances.filter(item => item.access.owner === user.name).length;
+    el("account").hidden = false;
+    el("identity").textContent = user.name + " · " + user.role;
+    el("usage").textContent = count + " of " + instances_per_user + " personal instances · " +
+      requests_per_minute + " requests per minute";
+    document.querySelector(".designer-link").hidden = !["developer", "admin"].includes(user.role);
+    el("accounts").hidden = user.role !== "admin";
+    el("roster").textContent = users.map(u => u.name + " (" + u.role + ")").join(" · ");
+    if (user.role === "viewer") {
+      el("create").hidden = el("start").hidden = el("catalog").parentElement.hidden = true;
+      el("empty").querySelector("h1").textContent = "No shared instances";
+      el("empty").querySelector("p").textContent = "An instance owner can grant you read access.";
+    }
+  }
   if (id == null) id = instances[0]?.id;
   el("total").textContent = instances.length;
   el("instances").replaceChildren(...instances.map(summary => {
@@ -169,6 +199,34 @@ async function run(action) {
     busy = false;
     document.querySelectorAll("button, input, select").forEach(item => item.disabled = false);
   }
+}
+
+el("logout").onclick = () => location.reload();
+el("share").onclick = () => mutate("/access", "PUT",
+  { readers: el("readers").value.split(",").map(s => s.trim()).filter(Boolean) });
+el("redeliver").onclick = () => mutate("/redeliver", "POST");
+el("audit").onclick = async () => {
+  try {
+    const entries = await request("/admin/v1/audit", "GET", undefined, "");
+    el("activity").replaceChildren(...entries.reverse().map(e => node("li",
+      [new Date(e.time_ms).toLocaleString(), e.user || "anonymous", e.operation,
+        e.instance_id ? "#" + e.instance_id : "", e.status].filter(Boolean).join(" · "))));
+  } catch (error) { message(error.message, true); }
+};
+for (const format of ["csv", "json"]) {
+  el(format).onclick = async event => {
+    if (!session?.shared) return;
+    event.preventDefault();
+    try {
+      const response = await bisAccess.request(el(format).href);
+      if (!response.ok) throw new Error("Export failed (" + response.status + ")");
+      const link = node("a", "");
+      link.download = "interactions." + format;
+      link.href = URL.createObjectURL(await response.blob());
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+    } catch (error) { message(error.message, true); }
+  };
 }
 
 el("create").onclick = el("start").onclick = () => run(async () => {

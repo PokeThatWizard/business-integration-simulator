@@ -9,6 +9,7 @@ const templates = [
   ["async", "Workflow", "Asynchronous jobs", "Submit a job and schedule its completion."],
   ["outage", "Static", "Service outage", "Use a header to switch between success and HTTP 503."],
   ["resilience", "Resilience", "Receipt retries", "Lose an acknowledgement, delay a retry and recover from a broken receipt."],
+  ["authentication", "Access", "Mock authentication", "Issue a synthetic bearer token, expire it and refresh access to reporting."],
   ["webhook", "Workflow", "Local webhook", "Trigger a callback to a trusted loopback receiver."]
 ];
 let draft, routeIndex = 0, ruleIndex = 0, section = "routes", eventName;
@@ -93,7 +94,7 @@ async function api(path, body, method = body === undefined ? "GET" : "POST") {
   if (body !== undefined && new TextEncoder().encode(body).length > limit) {
     throw new Error("Document exceeds 1 MiB.");
   }
-  const response = await fetch(path.startsWith("/") ? path : "/admin/v1/designer/" + path, {
+  const response = await bisAccess.request(path.startsWith("/") ? path : "/admin/v1/designer/" + path, {
     method, body,
     mode: "same-origin", cache: "no-store", signal: AbortSignal.timeout(20000)
   });
@@ -419,7 +420,7 @@ function workflowPanel(panel) {
   panel.append(tabs, group("row", tag("h3", eventName), controls),
     group("fields", field(event, "collection", "Target collection"), manual,
       jsonField(event, "when", "Required fields", true), jsonField(event, "set", "Fields to update"),
-      field(event, "webhook", "Local webhook URL (optional)", "text", true)),
+      field(event, "webhook", "Webhook URL or destination:name (optional)", "text", true)),
     tag("p", "Webhooks run only when the exported scenario is started and an event succeeds. Use a trusted loopback receiver.", "note"));
 }
 
