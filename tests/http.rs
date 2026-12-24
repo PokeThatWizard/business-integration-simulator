@@ -37,6 +37,8 @@ mod workspace;
 mod resilience;
 #[path = "support/shared.rs"]
 mod shared;
+#[path = "support/stable.rs"]
+mod stable;
 
 struct Server(Child, SocketAddr);
 
@@ -61,11 +63,12 @@ impl Server {
     }
 
     fn spawn_command(mut command: Command) -> Self {
-        let child = command
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
+        command.stderr(Stdio::null());
+        Self::spawn_with_stderr(command)
+    }
+
+    fn spawn_with_stderr(mut command: Command) -> Self {
+        let child = command.stdout(Stdio::piped()).spawn().unwrap();
         let mut server = Server(child, ([127, 0, 0, 1], 0).into());
         let stdout = server.0.stdout.take().unwrap();
         let (tx, rx) = mpsc::channel();

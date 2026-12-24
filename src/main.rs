@@ -1,3 +1,4 @@
+mod maintenance;
 use business_integration_simulator::{
     MAX_BYTES, Workspace, WorkspaceOptions, import_openapi, update_openapi,
 };
@@ -20,6 +21,21 @@ struct Args {
         conflicts_with = "import_openapi"
     )]
     config: Option<PathBuf>,
+    /// Check the configuration and startup options without opening a database or listener
+    #[arg(long,requires="config",conflicts_with_all=["update_openapi","output","backup_to","restore_to"])]
+    validate: bool,
+    /// Copy an offline --database workspace to a new, verified backup
+    #[arg(long,requires_all=["config","database"],conflicts_with_all=["restore_to","output","update_openapi"])]
+    backup_to: Option<PathBuf>,
+    /// Restore a --database backup to a new workspace file
+    #[arg(long,requires_all=["config","database"],conflicts_with_all=["output","update_openapi"])]
+    restore_to: Option<PathBuf>,
+    /// Enable aggregate metrics on GET /admin/v1/metrics for managed scenarios
+    #[arg(long, requires = "config", conflicts_with = "update_openapi")]
+    metrics: bool,
+    /// Emit redacted JSON request and interaction diagnostics to stderr
+    #[arg(long, requires = "config", conflicts_with = "update_openapi")]
+    json_logs: bool,
     /// Print a new simulator key and its SHA-256 digest as JSON
     #[arg(long, exclusive = true)]
     generate_key: bool,
@@ -113,22 +129,40 @@ async fn run(args: Args) -> Result<(), String> {
     let file = args.config.ok_or("missing --config")?;
     let path = file.display();
     let external = args.openapi.as_deref().map(read).transpose()?;
-    let workspace = Workspace::open(
-        &read(&file)?,
-        external.as_deref(),
-        args.strict,
-        WorkspaceOptions {
-            shared: args.shared.as_deref().map(read).transpose()?,
-            database: args.database,
-            database_limit_mib: args.database_limit_mib,
-            history_limit: args.history_limit,
-            history_ttl_seconds: args.history_ttl_seconds,
-            dashboard: args.dashboard,
-            catalog: args.catalog,
-            catalog_webhooks: args.catalog_webhooks,
-        },
-    )
-    .map_err(|e| format!("{path}: {e}"))?;
+    let text = read(&file)?;
+    let options = WorkspaceOptions {
+        shared: args.shared.as_deref().map(read).transpose()?,
+        database: args.database,
+        database_limit_mib: args.database_limit_mib,
+        history_limit: args.history_limit,
+        history_ttl_seconds: args.history_ttl_seconds,
+        dashboard: args.dashboard,
+        catalog: args.catalog,
+        catalog_webhooks: args.catalog_webhooks,
+    };
+    if let Some(target) = args.backup_to.or(args.restore_to) {
+        maintenance::copy_workspace(options, &target, &text, external.as_deref(), args.strict)?;
+        println!("Verified workspace copy: {}", target.display());
+        return Ok(());
+    }
+    if args.validate {
+        let warnings = Workspace::validate(
+            &text,
+            external.as_deref(),
+            args.strict,
+            options,
+            args.metrics,
+        )
+        .map_err(|e| format!("{path}: {e}"))?;
+        for warning in warnings {
+            eprintln!("{path}: warning: {warning}");
+        }
+        println!("Valid configuration: {path}");
+        return Ok(());
+    }
+    let workspace = Workspace::open(&text, external.as_deref(), args.strict, options)
+        .and_then(|workspace| workspace.with_diagnostics(args.metrics, args.json_logs))
+        .map_err(|e| format!("{path}: {e}"))?;
     for warning in workspace.warnings() {
         eprintln!("{path}: warning: {warning}");
     }
@@ -140,9 +174,36 @@ async fn run(args: Args) -> Result<(), String> {
     let address = listener.local_addr().map_err(|e| e.to_string())?;
     let router = workspace.into_router()?;
     println!("Listening on http://{address}");
-    axum::serve(listener, router)
+    let (begin, drain) = tokio::sync::oneshot::channel();
+    let serving = axum::serve(listener, router)
+        .with_graceful_shutdown(async move {
+            let _ = drain.await;
+        })
+        .into_future();
+    tokio::pin!(serving);
+    tokio::select! {
+        result=&mut serving=>return result.map_err(|e|e.to_string()),
+        stopped=shutdown_signal()=>stopped.map_err(|e|format!("cannot wait for shutdown: {e}"))?,
+    }
+    let _ = begin.send(());
+    tokio::time::timeout(std::time::Duration::from_secs(8), serving)
         .await
+        .map_err(|_| "shutdown drain timed out".to_string())?
         .map_err(|e| e.to_string())
+}
+
+async fn shutdown_signal() -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        let mut terminate = signal(SignalKind::terminate())?;
+        tokio::select! {
+            result=tokio::signal::ctrl_c()=>result,
+            _=terminate.recv()=>Ok(()),
+        }
+    }
+    #[cfg(not(unix))]
+    tokio::signal::ctrl_c().await
 }
 
 #[tokio::main(worker_threads = 2)]

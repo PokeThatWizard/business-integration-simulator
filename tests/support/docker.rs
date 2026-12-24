@@ -1,6 +1,7 @@
 //! Opt-in tests exercise the locally built image without pulling or pushing it.
 use super::{TIMEOUT, check_matching, check_reporting};
 use std::{
+    io::{Read, Write},
     net::{SocketAddr, TcpStream},
     process::Command,
     thread,
@@ -119,6 +120,23 @@ fn image_contract() {
     assert_eq!(
         super::send(addr, "POST /admin/v1/instances", &headers[2], "").status,
         201
+    );
+    // Hold a body after admission. SIGTERM must drain the request before exit.
+    let mut socket = TcpStream::connect_timeout(&addr, TIMEOUT).unwrap();
+    socket.set_read_timeout(Some(TIMEOUT)).unwrap();
+    write!(socket,"POST /instances/1/reports HTTP/1.1\r\nHost: localhost\r\n{}X-API-Key: demo-key\r\nContent-Length: 2\r\nExpect: 100-continue\r\nConnection: close\r\n\r\n",headers[2]).unwrap();
+    let mut interim = [0; 25];
+    socket.read_exact(&mut interim).unwrap();
+    assert_eq!(&interim, b"HTTP/1.1 100 Continue\r\n\r\n");
+    docker(&["kill", "--signal=TERM", &shared.0]);
+    socket.write_all(b"{}").unwrap();
+    let mut result = String::new();
+    socket.read_to_string(&mut result).unwrap();
+    assert!(result.starts_with("HTTP/1.1 202 "), "{result}");
+    docker(&["stop", "--time", "12", &shared.0]);
+    assert_eq!(
+        docker(&["inspect", "--format", "{{.State.ExitCode}}", &shared.0]),
+        "0"
     );
     drop(shared);
     let bundled = Container::start(None);

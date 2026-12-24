@@ -2,6 +2,8 @@
 
 Use one BIS process with synthetic data. Shared mode is opt-in for schema 2 or 3. It protects the management API and simulated requests. The [authentication scenario](../examples/authentication.yaml) separately exercises your client's handling of test credentials. You can run that scenario locally without enabling shared access.
 
+Review the [deployment checklist](operations.md#deployment-checklist) before enabling remote access. The optional [metrics endpoint](operations.md#diagnostics) requires an administrator key in shared mode.
+
 ## First launch
 
 From the repository root in PowerShell, create a private policy under the ignored `local` directory. From a release archive use `.\bis.exe` in place of `cargo run --locked --`.
@@ -16,7 +18,7 @@ The first command that invokes BIS writes a new policy and returns a random admi
 
 The listener serves plain HTTP. Use a dedicated origin, a private network and a trusted reverse proxy with TLS for remote use. Bind to loopback or restrict the container network so clients cannot bypass the proxy. Reject unexpected hosts, limit connections, request sizes and slow clients at the proxy. Disable caching and redact `X-BIS-Key`, `Authorization`, mock credentials and request bodies from logs. Keep the policy, writable volume, backups and any receiver credentials under operator control. Use synthetic data only.
 
-For Docker Compose, create the same policy first. Stop the foreground server before reusing its port. The [Compose file](../compose.shared.yaml) mounts a read-only policy and uses a named SQLite volume, a 128 MiB database cap and one day of interaction retention. UID 10001 must be able to read the file. Restrict its host permissions. Set `BIS_IMAGE=bis:0.9.0` for a local build or use the default public version. Set `BIS_PORT` to change the host port.
+For Docker Compose, create the same policy first. Stop the foreground server before reusing its port. The [Compose file](../compose.shared.yaml) mounts a read-only policy and uses a named SQLite volume, a 128 MiB database cap and one day of interaction retention. UID 10001 must be able to read the file. Restrict its host permissions. Set `BIS_IMAGE=bis:1.0.0` for a local build or use the default public version. Set `BIS_PORT` to change the host port.
 
 ```sh
 docker compose -f compose.shared.yaml up -d

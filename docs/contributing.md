@@ -17,16 +17,17 @@ cargo fmt --all -- --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 cargo build --locked --release
+python -B scripts/test_release.py
 ```
 
 [CI](../.github/workflows/ci.yml) uses GitHub Actions on pull requests and pushes to main with read-only repository access. Run formatting and Clippy on Linux, and the test suite including the reporting example on Linux and Windows. Build the release binary on both platforms. The normal Rust suite uses ephemeral ports and works without Docker. The Linux job also runs the following Docker release checks from the repository root.
 
 ```sh
-docker build --tag bis:0.9.0 .
+docker build --tag bis:1.0.0 .
 cargo test --locked --test http docker::image_contract -- --ignored --exact
 ```
 
-Confirm one Docker test ran and passed. It launches temporary read-only containers on dynamically assigned host loopback ports. It verifies the default static scenario, managed lifecycle, timed reporting workflow, imported scenario, strict request validation, opt-in dashboard inspection, designer validation, retry faults, assertion results, templates, authenticated requests, a mounted example, named-volume recovery and invalid startup, then removes the containers. The test uses a local engine and local image. Review both base image digests for updates at release time. Keep the image tag aligned with Cargo.toml, CI and the README. Registry publication is separate.
+Confirm one Docker test ran and passed. It launches temporary read-only containers on dynamically assigned host loopback ports. It verifies the default static scenario, managed lifecycle, timed reporting workflow, imported scenario, strict request validation, opt-in dashboard inspection, designer validation, retry faults, assertion results, templates, authenticated requests, a mounted example, named-volume recovery, SIGTERM with an admitted request and invalid startup, then removes the containers. The test uses a local engine and local image. Review both base image digests for updates at release time. Keep the image tag aligned with Cargo.toml, CI and the README. Registry publication is separate.
 
 ## Release procedure
 
@@ -38,11 +39,19 @@ Confirm one Docker test ran and passed. It launches temporary read-only containe
 
 ### Distribution checks
 
-[CI](../.github/workflows/ci.yml) packages each optimized x86-64 executable with the tracked examples, revision, README and license. [The packager](../scripts/package.py) unpacks it and runs the [dashboard](../tests/dashboard.cjs), [designer replay](../tests/designer.cjs) and [workspace recovery and verification builder](../tests/workspace.cjs) and [shared access](../tests/shared.cjs) browser tests on Windows Edge and Linux Chrome. To reproduce, use Python 3.11+, Node 22+, the installed browser, a clean checkout and a release build. Run `npm install --prefix local/browser --ignore-scripts --no-audit --no-fund playwright-core@1.66.1`, set `NODE_PATH` to the absolute path of `local/browser/node_modules`, then run `python scripts/package.py`. These tools are only for verification and packaging.
+[CI](../.github/workflows/ci.yml) packages each optimized x86-64 executable with tracked examples, guides, revision, README and license. [The packager](../scripts/package.py) unpacks it and runs offline validation, the [first run](getting-started.md), the [dashboard](../tests/dashboard.cjs), [designer replay](../tests/designer.cjs) and [workspace recovery and verification builder](../tests/workspace.cjs) and [shared access](../tests/shared.cjs) browser tests on Windows Edge and Linux Chrome. To reproduce, use Python 3.11+, Node 22+, the installed browser, a clean checkout and a release build. Run `npm install --prefix local/browser --ignore-scripts --no-audit --no-fund playwright-core@1.66.1`, set `NODE_PATH` to the absolute path of `local/browser/node_modules`, then run `python scripts/package.py`. These tools are only for verification and packaging.
 
-Use the successful **main** run at the verified SHA. Download its two artifacts, unwrap the outer Actions ZIPs, compare the enclosed REVISION with the tagged commit and generate SHA256SUMS for the Windows ZIP and Linux tarball. Attach both inner archives and SHA256SUMS to the draft release. Verify downloaded hashes and publish with the reviewed notes.
+Run the [reporting budget check](performance.md) on the reference host. Record the reviewed commit, tree, lockfile, toolchain, compatibility tests, benchmark results and limitations. The [offline gate tests](../scripts/test_release.py) exercise approval, failed checks, changed revisions and archive integrity.
 
-For an authorized GHCR publication, dispatch [the image workflow](../.github/workflows/image.yml) on the annotated version tag with the exact main SHA as `revision`. It validates the target, tests the labeled image, pushes a versioned tag and compares the pulled image ID. Check package visibility on first publication. Verify an anonymous pull, revision label and [dashboard walkthrough](../README.md#try-the-dashboard). Record the digest with release evidence. Never overwrite published versions. Broader automation remains on the [roadmap](../PROJECT_SPEC.md#planned-milestones).
+Use the successful **main** push run of Rust checks at the reviewed SHA. Download its two artifacts, verify their Actions digests and unwrap the outer ZIPs. Compare both REVISION files with the reviewed commit. Exercise the extracted packages. Generate SHA256SUMS in ASCII with one lowercase SHA256 digest, two spaces, the archive filename and LF per line, Windows ZIP first and Linux tarball second. Record the SHA256 of this file too.
+
+After explicit approval and verification of the annotated tag, dispatch [Publish verified release](../.github/workflows/image.yml) on that tag. Substitute the recorded values in this example.
+
+```sh
+gh workflow run image.yml --ref v1.0.0 -f revision=FULL_SHA -f run_id=MAIN_RUN_ID -f sums=SHA256_OF_SHA256SUMS -f approval=publish-v1.0.0
+```
+
+[The release verifier](../scripts/release.py) checks approval, main, tag, successful run and download identities. The workflow tests the labeled image, creates and downloads the draft assets, pushes the versioned image, checks anonymous access and publishes the draft. It compares all three public files with the reviewed bytes. Independently confirm the public downloads, image digest, revision, version and [dashboard walkthrough](../README.md#try-the-dashboard). Record results with the review. Publication spans two services. Inspect partial results before recovery and never move a published tag or overwrite a versioned image.
 
 ## Development tools
 

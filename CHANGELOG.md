@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.0](docs/releases/v1.0.0.md) — 2026-12-24
+
+- Defined [1.x compatibility and migration](docs/compatibility.md). Replayed a v0.9 SQLite checkpoint. Existing configuration schemas remain supported.
+- Added offline validation, verified no-overwrite database backup and restore, and bounded graceful shutdown.
+- Added opt-in JSON logs, aggregate Prometheus metrics, a [deployment checklist](docs/operations.md) and a [first reporting run](docs/getting-started.md) in both downloadable archives.
+- Added reproducible [performance budgets](docs/performance.md) and automated release checks with explicit publication approval. Public artifacts must match the reviewed main revision.
+
 ## [0.9.0](docs/releases/v0.9.0.md) — 2026-12-24
 
 - Added [shared workspaces](docs/shared.md) with generated simulator keys, four roles, owner controls, reader grants, usage, audit history, rate and concurrency limits, expiring instances and a Compose deployment.

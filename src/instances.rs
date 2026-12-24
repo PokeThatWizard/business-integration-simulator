@@ -1,4 +1,5 @@
 use crate::access::{Access, Grant, Role, Shared, User};
+use crate::diagnostics::{Diagnostics, Observation};
 use crate::{
     Scenario,
     catalog::{Policy, Revision},
@@ -35,6 +36,7 @@ type Handle = Arc<Mutex<Option<Instance>>>;
 
 #[derive(Default)]
 pub(crate) struct Registry {
+    pub diagnostics: Arc<Diagnostics>,
     pub destinations: Option<Arc<webhook::Destinations>>,
     handles: Mutex<Handles>,
     store: Option<Arc<Store>>,
@@ -48,6 +50,8 @@ struct Handles {
 }
 
 struct Instance {
+    diagnostics: Arc<Diagnostics>,
+    observations: Vec<Observation>,
     access: Option<Access>,
     failed: Option<Notice>,
     epoch: Instant,
@@ -163,10 +167,10 @@ impl Instance {
         let prior = self
             .store
             .as_ref()
-            .map(|_| (self.data.clone(), self.history.clone()));
+            .map(|_| (self.data.clone(), self.history.clone(), self.failed.clone()));
         self.prune(timestamp());
         let result = action(self);
-        if let Some((data, history)) = prior
+        if let Some((data, history, failed)) = prior
             && marker != self.marker()
             && let Err(error) = self.persist(false)
         {
@@ -174,8 +178,13 @@ impl Instance {
             self.generation = marker.1;
             self.data = data;
             self.history = history;
+            self.failed = failed;
             self.reserved.clear();
+            self.observations.clear();
             return Err(error);
+        }
+        for entry in self.observations.drain(..) {
+            self.diagnostics.committed(entry);
         }
         for (permit, notice) in self.reserved.drain(..) {
             permit.send(notice);
@@ -191,6 +200,8 @@ impl Instance {
         registry: &Registry,
     ) -> Self {
         Self {
+            diagnostics: registry.diagnostics.clone(),
+            observations: Vec::new(),
             access: None,
             failed: None,
             workers: Workers::default(),
@@ -387,6 +398,8 @@ pub(crate) fn timestamp() -> u64 {
 }
 
 struct Entry<'a> {
+    kind: &'static str,
+    origin: Option<u64>,
     warnings: Vec<Warning>,
     timestamp_ms: u64,
     time_ms: Option<u64>,
@@ -460,7 +473,10 @@ impl Instance {
             Ok(()) => (200, "applied"),
             Err(Failure(status, reason)) => (*status, *reason),
         };
+        let origin = job.origin.or(Some(self.sequence + 1));
         self.record(Entry {
+            kind: "event",
+            origin,
             warnings: Vec::new(),
             timestamp_ms: timestamp(),
             time_ms: Some(time_ms),
@@ -473,6 +489,7 @@ impl Instance {
         result?;
         if let Some(target) = &event.webhook {
             let notice = Notice {
+                origin,
                 generation: self.generation,
                 instance_id: self.id,
                 event: job.event,
@@ -497,6 +514,8 @@ impl Instance {
         self.record(Entry {
             warnings: Vec::new(),
             timestamp_ms: timestamp(),
+            kind: "webhook",
+            origin: notice.origin,
             time_ms: Some(notice.time_ms),
             method: "WEBHOOK",
             route: None,
@@ -511,6 +530,19 @@ impl Instance {
             return;
         };
         self.sequence = sequence;
+        if self.diagnostics.json() || (self.diagnostics.metrics && entry.outcome == "webhook_retry")
+        {
+            self.observations.push(Observation {
+                kind: entry.kind,
+                instance_id: self.id,
+                generation: self.generation,
+                sequence,
+                origin_sequence: entry.origin,
+                timestamp_ms: entry.timestamp_ms,
+                status: entry.status,
+                outcome: entry.outcome,
+            });
+        }
         if self.history.len() == self.retention.count {
             self.history.pop_front();
         }
@@ -532,6 +564,25 @@ impl Instance {
 }
 
 impl Registry {
+    pub fn metrics(&self) -> Result<String, Failure> {
+        let handles = self.handles.lock().map_err(|_| UNAVAILABLE)?;
+        let (mut active, mut pending, mut queued) = (0, 0, 0);
+        for handle in handles.live.values() {
+            let slot = handle.lock().map_err(|_| UNAVAILABLE)?;
+            let Some(i) = slot.as_ref().filter(|i| !i.expired()) else {
+                continue;
+            };
+            active += 1;
+            if let Some(flow) = &i.data.flow {
+                pending += flow.status().pending;
+            }
+            if let Some(sender) = &i.workers.sender {
+                queued += sender.max_capacity() - sender.capacity();
+            }
+        }
+        Ok(self.diagnostics.render(active, pending, queued))
+    }
+
     pub fn persistent(&self) -> bool {
         self.store.is_some()
     }
@@ -619,6 +670,7 @@ impl Registry {
         let handles = self.handles.lock().map_err(|_| "registry unavailable")?;
         for handle in handles.live.values() {
             if let Some(i) = handle.lock().map_err(|_| "instance unavailable")?.as_mut() {
+                i.diagnostics = self.diagnostics.clone();
                 i.start(handle, self.destinations.clone());
             }
         }
@@ -816,6 +868,7 @@ impl Registry {
         let mut slot = handle.lock().map_err(|_| UNAVAILABLE)?;
         // Checking history must not drive the real clock or consume a queued event.
         slot.as_mut()
+            .filter(|i| !i.expired())
             .ok_or(NOT_FOUND)?
             .transaction(|i| plan.check(&i.history, i.sequence))?
     }
@@ -949,6 +1002,7 @@ impl Ticket {
                         return Err(Failure(404, "event_not_found"));
                     }
                     i.event(Job {
+                        origin: None,
                         event: trigger,
                         key,
                     })?;
@@ -973,7 +1027,12 @@ impl Ticket {
             if i.sequence == u64::MAX {
                 return Err(EXHAUSTED);
             }
+            let origin = i.sequence + 1;
+            let order = i.data.flow.as_ref().map_or(0, |f| f.last_order());
             let (rule, result) = execute(&mut i.data, &mut warnings);
+            if let Some(flow) = &mut i.data.flow {
+                flow.link_schedules(order, origin);
+            }
             let (status, outcome) = match &result {
                 Ok(reply) => (
                     reply.status,
@@ -988,6 +1047,8 @@ impl Ticket {
                 Err(Failure(status, code)) => (*status, *code),
             };
             i.record(Entry {
+                origin: Some(origin),
+                kind: "simulation",
                 warnings,
                 timestamp_ms,
                 time_ms: i.data.flow.as_ref().map(|f| f.now),

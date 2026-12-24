@@ -179,6 +179,8 @@ impl TryFrom<String> for Target {
 
 #[derive(Clone, Serialize)]
 pub(crate) struct Notice {
+    #[serde(skip)]
+    pub origin: Option<u64>,
     pub instance_id: u64,
     pub generation: u64,
     pub event: String,

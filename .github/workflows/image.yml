@@ -1,10 +1,23 @@
-name: Publish verified container
+name: Publish verified release
 
 on:
   workflow_dispatch:
     inputs:
       revision:
         description: Reviewed main commit (full SHA). Dispatch on the annotated version tag.
+        required: true
+        type: string
+
+      run_id:
+        description: Successful Rust checks run ID on main
+        required: true
+        type: string
+      sums:
+        description: SHA256 of the reviewed SHA256SUMS file (Windows first, LF)
+        required: true
+        type: string
+      approval:
+        description: Type publish-vX.Y.Z for the authorized tag
         required: true
         type: string
 
@@ -19,9 +32,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      contents: read
+      contents: write
+      actions: read
       packages: write
     env:
+      REVIEWED: ${{ inputs.revision }}
+      CHECK_RUN: ${{ inputs.run_id }}
+      APPROVAL: ${{ inputs.approval }}
+      REVIEWED_SUMS: ${{ inputs.sums }}
       IMAGE: ghcr.io/pokethatwizard/business-integration-simulator
     steps:
       - uses: actions/checkout@v6
@@ -30,7 +48,7 @@ jobs:
           persist-credentials: false
       - name: Require the reviewed release revision
         env:
-          REVIEWED: ${{ inputs.revision }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -eu
           version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
@@ -38,19 +56,29 @@ jobs:
           test "$(git cat-file -t "refs/tags/$GITHUB_REF_NAME")" = tag
           test "$(git rev-parse HEAD)" = "$REVIEWED"
           test "$(git rev-parse "refs/tags/$GITHUB_REF_NAME^{commit}")" = "$REVIEWED"
-          git merge-base --is-ancestor HEAD origin/main
+          test "$(git rev-parse origin/main)" = "$REVIEWED"
+          python3 scripts/release.py prepare
           echo "VERSION=$version" >> "$GITHUB_ENV"
       - name: Build and verify the image
         run: |
           docker build --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" --label "org.opencontainers.image.version=$VERSION" -t "bis:$VERSION" .
           cargo test --locked --test http docker::image_contract -- --ignored --exact | tee image-test.log
           grep -F 'test result: ok. 1 passed' image-test.log
-      - name: Publish and verify the versioned image
+      - name: Create and verify a draft from reviewed downloads
         env:
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -eu
-          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          python3 scripts/release.py verify
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --target "$REVIEWED" \
+            --title "Business Integration Simulator $GITHUB_REF_NAME" --notes-file target/notes.md target/reviewed/*
+          python3 scripts/release.py check-draft
+      - name: Publish and verify the versioned image
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           trap 'docker logout ghcr.io' EXIT
           target="$IMAGE:$VERSION"
           if docker manifest inspect "$target" > /dev/null 2> registry-error; then
@@ -60,12 +88,28 @@ jobs:
           # GHCR may deny manifest access before the first package exists.
           if ! grep -Ei 'manifest unknown|no such manifest|not found|name unknown' registry-error; then
             cat registry-error
-            status=$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $GHCR_TOKEN" \
+            status=$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" \
               https://api.github.com/users/PokeThatWizard/packages/container/business-integration-simulator)
             test "$status" = 404
           fi
+          python3 scripts/release.py verify
           docker tag "bis:$VERSION" "$target"
           docker push "$target"
           docker pull "$target"
           test "$(docker inspect -f '{{.Id}}' "$target")" = "$(docker inspect -f '{{.Id}}' "bis:$VERSION")"
           docker inspect -f '{{index .RepoDigests 0}}' "$target" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Confirm public pull and publish verified archives
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          target="$IMAGE:$VERSION"
+          docker --config "$(mktemp -d)" pull "$target"
+          test "$(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$target")" = "$REVIEWED"
+          python3 scripts/release.py check-draft
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest
+          cd target/reviewed
+          for file in SHA256SUMS *.zip *.tar.gz; do
+            curl -fsSL --retry 4 "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$file" | cmp - "$file"
+          done

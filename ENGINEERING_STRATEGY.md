@@ -148,7 +148,7 @@ Do not weaken an existing test solely to make a new implementation pass. If expe
 
 ## 8. Progressive rollout and release checks
 
-The [release plan](PROJECT_SPEC.md#7-incremental-release-plan) defines product scope. The checks below apply as each capability enters its milestone. Rows from v1.0 onward describe planned verification.
+The [release plan](PROJECT_SPEC.md#7-incremental-release-plan) defines product scope. The checks below apply as each capability enters its milestone. Rows from v1.1 onward describe planned verification.
 
 | Milestone | Verification focus |
 |---|---|
@@ -161,7 +161,7 @@ The [release plan](PROJECT_SPEC.md#7-incremental-release-plan) defines product s
 | v0.7 | [Restart with pending work](tests/support/workspace.rs) and compare restored state against the [documented recovery policy](docs/workspace.md#storage-and-recovery). Verify [packaged browser saves](tests/workspace.cjs) and repeat recovery across containers on one volume. Exercise reset, deletion, failed writes and isolated catalog entries. Check retention boundaries, export order and redaction. Repeat the in-memory suite. |
 | v0.8 | Generate overlapping path matches and verify precedence. [Replay faults over real sockets](tests/support/resilience.rs) and check commit order independently of delivery time. Exercise [delay capacity](src/http.rs), restart, incomplete history and [browser verification](tests/workspace.cjs). Check response validation and both passing and failing interaction assertions, including missing or duplicate polls. |
 | v0.9 | [Test allowed and denied operations](tests/support/shared.rs) across users and instances. Keep mock authentication separate from management access. Exercise concurrent limits, [packaged sign-in and exports](tests/shared.cjs), TLS restrictions, exhaustion, redelivery and cancellation on reset or deletion. |
-| v1.0 | Replay compatibility and migration fixtures. Document hardware, workload, latency and resource measurements against agreed budgets. Rehearse release automation with a failed check, a changed revision and a missing approval. None may publish artifacts. |
+| v1.0 | Replay [compatibility and offline operations](tests/support/stable.rs) against a v0.9 checkpoint. Check SIGTERM during an admitted request. Run the [reporting budgets](docs/performance.md) on comparable hardware. Rehearse the [publication gate](scripts/test_release.py) with failed checks, a changed revision and missing approval. Each must block publication. |
 | v1.1 | Replay delivery, lost acknowledgements and redelivery with a controlled transport. Check isolation, queue limits and reset during delivery. Exercise the selected protocol with a real client. |
 | v1.2 | Repeat evaluations on identical inputs. Test missing values, numeric limits and exhaustion of the operation budget. Compare all staged state before and after a failed action. |
 | v1.3 | Pin the extension version in each replay fixture. Reject incompatible versions and unsupported capabilities. Inject failure after a staged write and verify rollback. |

@@ -1,6 +1,6 @@
 # Roadmap from v1.0 onward
 
-[v0.9.0](releases/v0.9.0.md) is the released baseline. **v1.0 is planned. The subsequent versions are proposals.** The [project specification](../PROJECT_SPEC.md#planned-milestones) owns scope and the [engineering strategy](../ENGINEERING_STRATEGY.md#8-progressive-rollout-and-release-checks) owns verification. This document records why each proposal might be useful and how we could decide whether to ship it.
+[v1.0.0](releases/v1.0.0.md) is the stable baseline. **Subsequent versions are proposals.** The [project specification](../PROJECT_SPEC.md#planned-milestones) owns scope and the [engineering strategy](../ENGINEERING_STRATEGY.md#8-progressive-rollout-and-release-checks) owns verification. This document records why each proposal might be useful and how we could decide whether to ship it.
 
 | Target | Question a tester should be able to answer |
 | --- | --- |
@@ -29,27 +29,16 @@ Use this sequence to compare later features. When a new transport changes how a 
 
 ## v1.0 Stable release
 
-The planned release has four goals. Agree on the compatibility policy and measurement method first so the release review can use concrete evidence.
+The [stable contracts](compatibility.md) cover schemas 1-3, CLI, HTTP APIs, SQLite upgrades and the Rust interface. The [acceptance plan](v1.0-design.md) connects recovery and shutdown checks to the [reporting workload](performance.md) and [verified publication](contributing.md#distribution-checks).
 
-| Goal | Proposed work | Evidence for release |
-| --- | --- | --- |
-| Stable public contracts | Define supported configuration versions, CLI flags and exit codes, management routes, error codes, deprecation rules and migration steps. Explicitly decide how to support existing SQLite workspaces and Rust callers. | Replay fixtures for schemas 1–3, CLI invocations and management clients. Demonstrate an upgrade on a copy of a v0.9 workspace or document and test the required migration. |
-| Hardening | Exercise graceful shutdown, interrupted commits, corrupt input, storage exhaustion, concurrent reset and deletion, shared access and webhook cancellation. Review diagnostics and the [TLS provider decision](architecture.md#shared-access-and-callbacks). | A failed submission leaves no partial record, allocated ID or pending event. An interrupted run recovers the last committed state or reports an actionable startup error. |
-| Performance verification | Measure submissions and individual and batch polls in memory and with SQLite. Vary concurrent clients and instances. Measure scheduling and webhook delivery separately. | Publish hardware, build profile, fixture sizes, run duration, throughput, p50/p95/p99 latency, peak memory and storage growth. Set budgets from repeatable baselines and verify correctness under load. |
-| Release automation | Connect existing packaging and container checks to an authorized release from one reviewed revision. Verify archive revisions, checksums and image labels. | Rehearse a successful release and three blocked attempts. A failed check, changed commit or missing approval must each prevent public publication. |
+The six high-priority improvements are included. The [first run](getting-started.md) covers offline validation and a complete reporting example. The [operations guide](operations.md) covers backup and restore, JSON logs, Prometheus metrics and deployment checks.
 
-### Improvements to consider for v1.0
+### Remaining candidates
 
-These are candidates for the scope review. Prioritize work that closes a demonstrated release risk. Record any remaining items here when the scope is agreed.
+These improvements have no scheduled release.
 
 | Priority | Candidate | Smallest useful result |
 | --- | --- | --- |
-| High | Backup and restore | Restore a consistent SQLite backup into a fresh location. Verify pinned scenario revisions, pending receipts, access grants and history. Preserve the original on failure. |
-| High | Structured JSON logs | Correlate a submission, scheduled event and failed callback without logging credentials or payloads. |
-| High | Prometheus-compatible metrics | Expose bounded counts for requests, failures, active instances, queue depth and retries. Keep report IDs, user names and raw URLs out of metric labels. Decide who may read metrics. |
-| High | Offline configuration validation | Validate a scenario before deployment with the same checks as startup, meaningful exit codes and no listener, workspace writes or callbacks. |
-| High | Getting-started guide | Take a new user from a download or Docker image to a submitted report, a delayed receipt and a passing verification plan. |
-| High | Security and deployment checklist | Walk through TLS ingress, account rotation, quotas, storage permissions, backups and approved receiver configuration. |
 | Medium | Scenario portability | Round-trip a scenario through the designer and catalog. Identify external dependencies and incompatible fields before import. |
 | Medium | Dashboard usability | Trace one submission through its receipts, retries and verification result with clear empty, error and read-only states. |
 

@@ -87,7 +87,7 @@ pub(crate) struct Flow {
 pub(crate) struct Status {
     clock: Clock,
     now_ms: u64,
-    pending: usize,
+    pub pending: usize,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -100,6 +100,8 @@ pub(crate) struct Checkpoint {
 
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct Job {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<u64>,
     pub event: String,
     pub key: String,
 }
@@ -198,11 +200,26 @@ impl Flow {
         self.queue.insert(
             (due, self.sequence),
             Job {
+                origin: None,
                 event: event.into(),
                 key,
             },
         );
         Ok(())
+    }
+
+    pub fn last_order(&self) -> u64 {
+        self.sequence
+    }
+
+    pub fn link_schedules(&mut self, after: u64, origin: u64) {
+        if self.sequence > after {
+            for ((_, order), job) in &mut self.queue {
+                if *order > after {
+                    job.origin = Some(origin);
+                }
+            }
+        }
     }
 
     pub fn deadline(&self) -> Option<u64> {

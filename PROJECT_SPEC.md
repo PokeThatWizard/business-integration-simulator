@@ -1,11 +1,11 @@
 # Business Integration Simulator — Project Specification
 
 **Planning baseline:** 2026-12-19  
-**Status:** [v0.9.0](docs/releases/v0.9.0.md) adds [shared workspaces](docs/shared.md), simulated authentication and approved HTTPS callbacks to [local workspaces](docs/workspace.md). It supports local OpenAPI import and request validation alongside timed workflows, isolated instances and static responses. Later milestones remain planned.
+**Status:** [v1.0.0](docs/releases/v1.0.0.md) defines [1.x compatibility](docs/compatibility.md) and adds [offline validation, verified backups, shutdown and diagnostics](docs/operations.md) to local and [shared workspaces](docs/shared.md). It supports local OpenAPI import and request validation alongside timed workflows, isolated instances and static responses. Later milestones remain planned.
 
 **Project identity:** Independent Rust open-source simulator. ETRM is the initial reference domain, not a dependency of the engine.
 
-The [v0.9 design and acceptance plan](docs/v0.9-design.md) records the agreed scope and the verification cases. The [configuration reference](docs/configuration.md) defines supported matching semantics. The [contribution workflow](docs/contributing.md) describes the repository and release process.
+The [v1.0 design and acceptance plan](docs/v1.0-design.md) records the agreed scope and the verification cases. The [configuration reference](docs/configuration.md) defines supported matching semantics. The [contribution workflow](docs/contributing.md) describes the repository and release process.
 
 ## 1. Purpose
 
@@ -196,17 +196,17 @@ History should include a correlation identifier, timestamp, instance and reset g
 
 [OpenAPI import](docs/openapi.md) accepts a bounded subset of 3.0.x and 3.1.x in local YAML or JSON. It creates a new, editable schema 2 document with an embedded contract and separate response rules derived from operations and examples. Keep custom behavior independent of contract updates. An explicit external contract can replace the snapshot for a run without changing either file.
 
-Schemas 2 and 3 support optional request checks on configured routes. By default, violations enter interaction history as redacted warnings and simulated behavior continues. Strict mode returns 422 before selecting a rule or advancing request counters. Existing input limits and routing errors still apply. Enable advisory response validation per scenario and refresh the embedded contract into a new file without regenerating rules. Authentication enforcement and full specification linting remain outside v0.8.
+Schemas 2 and 3 support optional request checks on configured routes. By default, violations enter interaction history as redacted warnings and simulated behavior continues. Strict mode returns 422 before selecting a rule or advancing request counters. Existing input limits and routing errors still apply. Enable advisory response validation per scenario and refresh the embedded contract into a new file without regenerating rules. Imported OpenAPI security definitions do not enforce authentication. Use [shared access](docs/shared.md) to protect the simulator.
 
 ### 5.7 Deployment and extensions
 
-v0.9 offers [Windows and Linux x86-64 archives](README.md#download-a-binary), an [optional embedded dashboard](docs/management-api.md#dashboard-inspection) and a Linux container image for local and CI use. Both execute the same validated scenario. The Docker image includes static, stateful, timed and imported synthetic scenarios and accepts a read-only configuration mount. The image supports a writable named volume with a read-only root filesystem. The simulator targets local development, disposable CI runs and single-process shared environments.
+v1.0 offers [Windows and Linux x86-64 archives](README.md#download-a-binary), an [optional embedded dashboard](docs/management-api.md#dashboard-inspection) and a Linux container image for local and CI use. Both execute the same validated scenario. The Docker image includes static, stateful, timed and imported synthetic scenarios and accepts a read-only configuration mount. The image supports a writable named volume with a read-only root filesystem. The simulator targets local development, disposable CI runs and single-process shared environments.
 
 For shared deployment, a separate [operator policy](docs/shared.md#account-policy) specifies accounts, roles, resource limits and permitted destinations. Configured mock authentication is different from protecting the management API itself.
 
 Protocol adapters and custom script execution, if introduced, connect to the common event/action engine and its instance boundaries. The core will not depend on proprietary ETRM interfaces.
 
-## 6. Configuration design (draft)
+## 6. Configuration design
 
 YAML is the initial authoring format. See the [schema 1, 2 and 3 reference](docs/configuration.md) for implemented behavior. The configuration is a versioned declarative document interpreted by the engine, with a typed structure rather than unrestricted program execution. A Rust implementation can later expose a schema for tooling and editors.
 
@@ -226,7 +226,7 @@ The [runnable reporting workflow](examples/reporting-workflow.yaml) replaces the
 
 ### Released milestones
 
-The current release is [v0.9.0](docs/releases/v0.9.0.md). The Cargo package is `business-integration-simulator` and the executable is `bis`. The [Docker build](README.md#docker) and [reporting workflow](README.md#try-a-reporting-workflow) are available today.
+The current release is [v1.0.0](docs/releases/v1.0.0.md). The Cargo package is `business-integration-simulator` and the executable is `bis`. The [Docker build](README.md#docker) and [reporting workflow](README.md#try-a-reporting-workflow) are available today.
 
 | Version | Deliverable | Acceptance criteria |
 |---|---|---|
@@ -239,14 +239,14 @@ The current release is [v0.9.0](docs/releases/v0.9.0.md). The Cargo package is `
 | v0.7 | Optional persistence, scenario catalog, history export and configurable retention | One process can host multiple scenario definitions. A tester can select one per instance, restore persisted state after restart and export retained, redacted interactions for one instance. In-memory runs remain available. |
 | v0.8 | Advanced matching, failure simulation, broader OpenAPI support and interaction assertions | A tester can match multiple path parameters, reproduce delayed responses and transport failures, check responses against an imported contract and assert the sequence of submissions and polls. Mismatches identify the failed expectation. |
 | v0.9 | Authentication, authorization, shared deployment and advanced webhooks | Shared deployments restrict management and instance access and enforce resource limits. A tester can simulate authentication flows independently of administrator access. Approved HTTPS destinations support bounded retries that respect reset and deletion. |
+| v1.0 | Stable public contracts, hardening, performance verification and release automation | Publish compatibility and migration guidance for configuration, CLI and management APIs. Verify the reporting workload against documented performance and resource budgets. Automate packaging, verification and authorized publication from the tested revision. |
 
 ### Planned milestones
 
-v1.0 is the next planned milestone. The later numbers indicate a proposed order and may change as integration needs emerge. The [expanded roadmap](docs/roadmap.md) records the reporting examples, trade-offs, candidate improvements and acceptance checks. Confirm scope and resolve the [open decisions](#9-decisions-still-open) when each milestone starts. The [engineering strategy](ENGINEERING_STRATEGY.md#8-progressive-rollout-and-release-checks) defines how to verify each increment.
+v1.1 is the next proposed milestone. The numbers indicate a proposed order and may change as integration needs emerge. The [expanded roadmap](docs/roadmap.md) records the reporting examples, trade-offs, candidate improvements and acceptance checks. Confirm scope and resolve the [open decisions](#9-decisions-still-open) when each milestone starts. The [engineering strategy](ENGINEERING_STRATEGY.md#8-progressive-rollout-and-release-checks) defines how to verify each increment.
 
 | Target | Deliverable | Acceptance criteria |
 |---|---|---|
-| v1.0 | Stable public contracts, hardening, performance verification and release automation | Publish compatibility and migration guidance for configuration, CLI and management APIs. Verify the reporting workload against documented performance and resource budgets. Automate packaging, verification and authorized publication from the tested revision. |
 | v1.1 | Asynchronous messaging | Submit a report, consume correlated receipts and replay a lost acknowledgement without leaking work across instances or resets. |
 | v1.2 | Expressions and bounded scripting | Derive a validation outcome from submitted data. Replay the decision and roll back cleanly on an evaluation error or exhausted budget. |
 | v1.3 | Custom extensions and plugins | Run a versioned, operator-approved transformation. Reject missing or incompatible implementations before launch. |
@@ -255,7 +255,7 @@ v1.0 is the next planned milestone. The later numbers indicate a proposed order 
 
 ### Independent AI integration roadmap
 
-The [AI integration roadmap](docs/ai-roadmap.md) tracks optional Model Context Protocol (MCP) and Code Mode proposals for configuration, orchestration and verification through public BIS APIs. It has its own priorities, schedule and acceptance criteria. Neither roadmap gates the other. The v1.0 scope and product milestone order remain unchanged. The standalone simulator and deterministic core must remain independent of AI services and agent execution runtimes.
+The [AI integration roadmap](docs/ai-roadmap.md) tracks optional Model Context Protocol (MCP) and Code Mode proposals for configuration, orchestration and verification through public BIS APIs. It has its own priorities, schedule and acceptance criteria. Neither roadmap gates the other. The standalone simulator and deterministic core must remain independent of AI services and agent execution runtimes.
 
 Before implementing either capability, the project owner and Codex must review the design, scope, trust model and evidence of benefit. Implementation requires separate owner authorization. Review any proposed change to the simulator core independently through the product roadmap.
 
@@ -297,7 +297,7 @@ Documentation must distinguish implemented behavior from planned capabilities. E
 
 Git is mandatory from v0.1. Track source, dependency manifests and lockfile, configuration examples, tests, documentation and release notes together. Use a simple branch workflow, focused commits with meaningful messages, and a stable main branch. Tag each verified release using a version such as `v0.1.0`, so its code, tests and documentation can be retrieved at the same revision. Exclude generated artifacts, local configuration and secrets according to the [contribution workflow](docs/contributing.md).
 
-The owner established the [GitHub repository](https://github.com/PokeThatWizard/business-integration-simulator) with an [MIT license](LICENSE). The [release procedure](docs/contributing.md#release-procedure) applies until the automated workflow is verified.
+The owner established the [GitHub repository](https://github.com/PokeThatWizard/business-integration-simulator) with an [MIT license](LICENSE). The [release procedure](docs/contributing.md#release-procedure) requires review and explicit authorization before automated publication.
 
 Learning sessions occur at meaningful milestones, not for every change. Topics may include Rust's type system and error handling during configuration parsing, async HTTP and shared state during the runtime, concurrency and ownership during instance isolation, and scheduling/clock abstractions during workflows. The assistant handles routine implementation and explains significant design choices.
 
@@ -340,7 +340,6 @@ The [development tooling review](docs/contributing.md#development-tools) covers 
 
 | Target | Decisions to resolve |
 |---|---|
-| v1.0 | Compatibility guarantees, benchmark workloads and budgets, release automation and approval boundaries. |
 | v1.1 | First messaging protocol, delivery guarantees, acknowledgement and duplicate handling. |
 | v1.2 | Gaps in declarative rules, expression types, evaluation limits and whether scripts are needed. |
 | v1.3 | Extension trust model, version compatibility and isolation boundary. |
@@ -349,4 +348,4 @@ The [development tooling review](docs/contributing.md#development-tools) covers 
 
 ## 10. Next step
 
-Use the [v0.9 acceptance cases](docs/v0.9-design.md#acceptance-checks) as regressions for v1.0. Define compatibility guarantees and performance budgets before declaring stable contracts.
+Retain the [v1.0 acceptance cases](docs/v1.0-design.md#acceptance-checks) as regressions. Confirm a messaging client and delivery semantics before implementing v1.1.
