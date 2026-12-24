@@ -11,6 +11,8 @@
 | [v1.4](#v14-additional-protocols) | Can a second client use its native protocol against the same simulation? |
 | [v1.5+](#v15-distributed-deployment) | Can a test survive the loss of the process that owns its instance? |
 
+The [AI integration roadmap](ai-roadmap.md) tracks optional MCP and Code Mode experiments independently. No product milestone depends on an AI stage.
+
 ## One workflow across releases
 
 Start with the existing [regulatory reporting example](../examples/reporting-workflow.yaml). Within one instance, submit a normal report and a second with `?outcome=reject`. Save both references. Poll each report and the batch endpoint at the following virtual times.
