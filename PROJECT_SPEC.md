@@ -253,6 +253,12 @@ v1.0 is the next planned milestone. The later numbers indicate a proposed order 
 | v1.4 | Additional protocols | Exercise one new protocol against the same report state and clock as HTTP. Verify equivalent outcomes and protocol-specific errors. |
 | v1.5+ | Distributed deployment, conditional on measured need | Demonstrate exclusive instance ownership and recovery through a node failure without allowing stale writes or duplicate scheduled transitions. |
 
+### Independent AI integration roadmap
+
+The [AI integration roadmap](docs/ai-roadmap.md) tracks optional Model Context Protocol (MCP) and Code Mode proposals for configuration, orchestration and verification through public BIS APIs. It has its own priorities, schedule and acceptance criteria. Neither roadmap gates the other. The v1.0 scope and product milestone order remain unchanged. The standalone simulator and deterministic core must remain independent of AI services and agent execution runtimes.
+
+Before implementing either capability, the project owner and Codex must review the design, scope, trust model and evidence of benefit. Implementation requires separate owner authorization. Review any proposed change to the simulator core independently through the product roadmap.
+
 ### Release gate
 
 For every version:
@@ -275,6 +281,7 @@ Proposed documentation structure as the project grows:
 | `README.md` | Project purpose, supported features, quick start and links. |
 | `PROJECT_SPEC.md` | Living product and architecture direction; this planning baseline. |
 | `docs/roadmap.md` | Proposed milestone details, reporting examples, trade-offs and acceptance checks. |
+| `docs/ai-roadmap.md` | Independent proposals and evaluation criteria for MCP and Code Mode. |
 | `ENGINEERING_STRATEGY.md` | Rust-adapted engineering principles, implementation workflow, deterministic testing, invariants and regression discipline. |
 | `docs/getting-started.md` | Installation, deployment and first simulation. |
 | `docs/configuration.md` | Supported configuration syntax, semantics and examples. |
