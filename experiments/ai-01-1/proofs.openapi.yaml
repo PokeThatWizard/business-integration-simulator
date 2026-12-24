@@ -1,0 +1,80 @@
+openapi: 3.0.4
+info:
+  title: Meadow Print Proofing
+  version: "1.0"
+paths:
+  /proofs:
+    post:
+      operationId: createProof
+      parameters:
+        - name: inspection
+          in: query
+          required: false
+          schema: { type: string, enum: [clean, smudge] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Order' }
+            example: { artwork: poster-red, quantity: 3 }
+      responses:
+        "202":
+          description: Queued for proofing
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [job]
+                additionalProperties: false
+                properties:
+                  job: { type: string }
+              example: { job: "1" }
+        "422":
+          description: Invalid order
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error]
+                properties:
+                  error: { type: string }
+  /proofs/{job}:
+    get:
+      operationId: getProof
+      parameters:
+        - name: job
+          in: path
+          required: true
+          schema: { type: string, minLength: 1 }
+      responses:
+        "200":
+          description: Latest proof state
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [job, order, phase]
+                additionalProperties: false
+                properties:
+                  job: { type: string }
+                  order: { $ref: '#/components/schemas/Order' }
+                  phase: { type: string, enum: [QUEUED, CHECKING, READY, REWORK] }
+              example: { job: "1", order: { artwork: poster-red, quantity: 3 }, phase: QUEUED }
+        "404":
+          description: No such job
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error]
+                properties:
+                  error: { type: string }
+components:
+  schemas:
+    Order:
+      type: object
+      required: [artwork, quantity]
+      additionalProperties: false
+      properties:
+        artwork: { type: string, minLength: 1 }
+        quantity: { type: integer, minimum: 1, maximum: 50 }

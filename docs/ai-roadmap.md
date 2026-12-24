@@ -2,7 +2,7 @@
 
 **Primary use case.** A user supplies a business case and an OpenAPI document. An agent sets up Business Integration Simulator (BIS), generates scenarios and synthetic data, validates and runs them, and returns a coverage report and reusable tests. If the user also grants access to an application under test, the agent can coordinate a separate client to evaluate that integration.
 
-**Status.** The [AI-01 HTTP baseline](ai-01.md) passed on v1.0.0 using existing scenarios. [AI-01.1](ai-01-1.md) is the next planned experiment. Autonomous authoring has yet to be demonstrated. Model Context Protocol (MCP) and [external Code Mode](https://developers.cloudflare.com/agents/tools/codemode/) remain optional proposals.
+**Status.** The [AI-01 HTTP baseline](ai-01.md) used known scenarios. In the first [AI-01.1 trial](../experiments/ai-01-1/README.md), a fresh agent created a simulation from an unfamiliar business case and an OpenAPI file using BIS v1.0.0. Six requirements passed independent checks. Retry identity remains unspecified. Model Context Protocol (MCP) and [external Code Mode](https://developers.cloudflare.com/agents/tools/codemode/) remain optional proposals. Their value over direct automation is unmeasured.
 
 **Adopted principle.** Every AI-generated simulation must be understandable, executable, version-controlled and reproducible without the agent that created it. The [engineering strategy](../ENGINEERING_STRATEGY.md#agent-authored-scenarios) defines the evidence needed for acceptance.
 
@@ -13,7 +13,7 @@ The [product roadmap](roadmap.md) and this roadmap have separate priorities, sch
 | Stage | Question | Evidence for a decision |
 | --- | --- | --- |
 | [AI-01 · Architecture and feasibility](ai-01.md) | What can direct HTTP establish? | Completed five cases covering reporting, isolation, retries, incomplete evidence and permissions. Retain the runner and diagnostic findings. |
-| [AI-01.1 · Autonomous scenario authoring](ai-01-1.md) | Can an agent turn an unfamiliar business case and OpenAPI file into a correct, runnable simulation? | Use existing interfaces. Measure requirement coverage, manual interventions and independent replay. Identify specific gaps that tools could address. |
+| [AI-01.1 · Autonomous scenario authoring](ai-01-1.md) | Can an agent turn an unfamiliar business case and OpenAPI file into a correct, runnable simulation? | [Meadow Print](../experiments/ai-01-1/README.md) covers authoring, review and replay. Use fresh cases before generalizing the result. |
 | AI-02 · MCP foundation | Which typed tools reduce setup work? | Compare the smallest useful subset against AI-01.1 with equivalent permissions. Preserve denied operations and replay results. Stop if direct automation is sufficient. |
 | AI-03 · Automated scenario lifecycle | Can an agent generate, validate, save and launch isolated scenarios safely? | Pin revisions, export portable configurations, handle conflicts and partial saves, and clean up only resources created for the run. |
 | AI-04 · Automated integration testing | Does an authorized application behave as required? | Drive test cases with a separate harness. Compare its observations and BIS evidence with independently specified expectations. Record unobservable outcomes. |

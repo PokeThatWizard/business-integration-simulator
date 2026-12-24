@@ -259,7 +259,7 @@ The [AI integration roadmap](docs/ai-roadmap.md) aims to let a user supply a bus
 
 **Design principle.** Every AI-generated simulation must be understandable, executable, version-controlled and reproducible without the agent that created it. Preserve the scenario, synthetic inputs, expected outcomes and replay instructions together. The simulator, deterministic core and regression runs must remain independent of AI services and agent runtimes. Apply the [engineering requirements for agent-authored scenarios](ENGINEERING_STRATEGY.md#agent-authored-scenarios).
 
-The [AI-01 feasibility study](docs/ai-01.md) established a direct HTTP baseline for known scenarios. [AI-01.1](docs/ai-01-1.md) will assess authoring from unseen inputs using the existing CLI and HTTP APIs. Use that evidence to decide whether Model Context Protocol (MCP) tools and, later, external Code Mode add value. Agent efficiency remains unmeasured.
+The [AI-01 feasibility study](docs/ai-01.md) established a direct HTTP baseline for known scenarios. [AI-01.1](docs/ai-01-1.md) assessed authoring from unseen inputs using the existing CLI and HTTP APIs in the [Meadow Print trial](experiments/ai-01-1/README.md). The trial leaves the comparative value of Model Context Protocol (MCP) tools and external Code Mode open.
 
 Before implementing either capability, the project owner and Codex must review the design, scope, trust model and evidence of benefit. Implementation requires separate owner authorization. Review any proposed change to the simulator core independently through the product roadmap.
 

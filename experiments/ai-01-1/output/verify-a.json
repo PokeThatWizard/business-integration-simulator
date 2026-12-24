@@ -1,0 +1,14 @@
+{
+  "expectations": [
+    {"generation":0, "method":"POST", "route":"/proofs", "rule":"standard", "status":202, "outcome":"respond"},
+    {"generation":0, "method":"GET", "route":"/proofs/{job}", "rule":"lookup", "status":200, "outcome":"respond", "count":2},
+    {"generation":0, "method":"POST", "route":"/proofs", "status":422, "outcome":"contract_violation", "count":6},
+    {"generation":0, "method":"POST", "route":"/proofs", "rule":"smudged", "status":202, "outcome":"respond"},
+    {"generation":0, "method":"GET", "route":"/proofs/{job}", "rule":"lookup", "status":200, "outcome":"respond", "count":12},
+    {"generation":0, "method":"POST", "route":"/proofs", "rule":"standard", "status":202, "outcome":"respond"},
+    {"generation":0, "method":"GET", "route":"/proofs/{job}", "rule":"lookup", "status":200, "outcome":"respond"},
+    {"generation":1, "method":"GET", "route":"/proofs/{job}", "status":404, "outcome":"record_not_found", "count":3},
+    {"generation":1, "method":"POST", "route":"/proofs", "rule":"smudged", "status":202, "outcome":"respond"},
+    {"generation":1, "method":"GET", "route":"/proofs/{job}", "rule":"lookup", "status":200, "outcome":"respond", "count":2}
+  ]
+}

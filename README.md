@@ -299,7 +299,7 @@ curl -i -H "X-Test-Case: outage" "http://127.0.0.1:8080/reports/R-001?outcome=ac
 - [Configuration and HTTP behavior](docs/configuration.md)
 - [Architecture decisions](docs/architecture.md) and [v1.0 acceptance plan](docs/v1.0-design.md)
 - [Product specification](PROJECT_SPEC.md), [product roadmap](docs/roadmap.md) and [engineering strategy](ENGINEERING_STRATEGY.md)
-- [Independent AI roadmap](docs/ai-roadmap.md) and [planned scenario authoring experiment](docs/ai-01-1.md). The goal is to turn a business case and OpenAPI document into reusable tests that run without AI. [AI-01](docs/ai-01.md) provides a runnable HTTP baseline. MCP and Code Mode remain proposals.
+- [Independent AI roadmap](docs/ai-roadmap.md), [direct HTTP baseline](docs/ai-01.md) and [Meadow Print experiment](experiments/ai-01-1/README.md). Replay a simulation authored from a business case and OpenAPI document without AI. MCP and Code Mode remain proposals.
 - [Contribution and release workflow](docs/contributing.md) and [Rust Engineer instructions](AGENTS.md)
 - [Changelog](CHANGELOG.md) and [v1.0.0 release notes](docs/releases/v1.0.0.md)
 
