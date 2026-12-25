@@ -2,6 +2,7 @@
 from pathlib import Path
 import json
 import secrets
+import subprocess
 import sys
 import tempfile
 import time
@@ -40,6 +41,65 @@ def take(ch, deliveries):
 
 
 class Messaging(unittest.TestCase):
+    def test_script_fees(self):
+        config = "../../examples/reporting-fees.yaml"
+        with simulator(BINARY, PASSWORD, False, config, ["--script", "../../examples/fees-v1.bis"]) as app:
+            for _ in range(2):
+                app.request(ADMIN, {})
+            with connect(app, 2) as client:
+                ch = client.channel()
+                ch.confirm_delivery()
+                deliveries = consume(ch, "reporting")
+                cases = [("EUR", 24, "1", "STANDARD"), ("EUR", 25, "0", "WAIVED"),
+                         ("USD", 25, "2", "STANDARD"), ("GBP", 24, "0", "UNSUPPORTED_CURRENCY")]
+                for number, (currency, day, fee, reason) in enumerate(cases, 1):
+                    data = dict(currency=currency, submitted=f"2026-12-{day}", amount="100")
+                    quote = dict(accepted=currency != "GBP", fee=fee, reason=reason)
+                    result = "ACCEPTED" if quote["accepted"] else "REJECTED"
+                    self.assertEqual(app.request("/instances/1/reports", data), dict(id=str(number), quote=quote))
+                    ch.basic_publish("submissions", "submit", json.dumps(data).encode(), mandatory=True)
+                    for instance in [1, 2]:
+                        app.request(f"{ADMIN}/{instance}/controls", {"advance_ms": 5000})
+                        self.assertEqual(app.request(f"/instances/{instance}/reports/{number}"),
+                                         dict(quote=quote, validation=result))
+                    method, props, body = take(ch, deliveries)
+                    self.assertEqual(props.correlation_id, str(number))
+                    self.assertEqual(json.loads(body), dict(id=str(number), quote=quote, result=result))
+                    ch.basic_ack(method.delivery_tag)
+
+    def test_script_recovery_with_new_rate(self):
+        def pin(path):
+            return json.loads(subprocess.check_output([BINARY, "--check-script", path]))["id"]
+
+        first = "../../examples/fees-v1.bis"
+        second = "../../examples/fees-v2.bis"
+        text = Path("../../examples/reporting-fees.yaml").read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory() as work:
+            config = Path(work) / "v2.yaml"
+            config.write_text(text.replace(pin(first), pin(second)), encoding="utf-8")
+            args = (BINARY, PASSWORD, Path(work) / "fees.sqlite", config, ["--script", second])
+            data = dict(currency="EUR", submitted="2026-12-24", amount="100")
+            with simulator(*args) as app:
+                app.request(ADMIN, {})
+                with connect(app) as client:
+                    ch = client.channel()
+                    ch.confirm_delivery()
+                    bad = dict(data, amount="0.000001")
+                    ch.basic_publish("submissions", "submit", json.dumps(bad).encode(), mandatory=True)
+                    self.assertEqual(app.request("/instances/1/reports"), {})
+                    self.assertEqual(app.request(ONE)["workflow"]["pending"], 0)
+                    ch.basic_publish("submissions", "submit", json.dumps(data).encode(), mandatory=True)
+                    self.assertEqual(app.request(ONE)["workflow"]["pending"], 1)
+            with simulator(*args) as app:
+                app.request(ONE + "/controls", {"advance_ms": 5000})
+                expected = dict(accepted=True, fee="1.5", reason="STANDARD")
+                self.assertEqual(app.request("/instances/1/reports/1")["quote"], expected)
+                with connect(app) as client:
+                    ch = client.channel()
+                    method, _, body = take(ch, consume(ch, "reporting"))
+                    self.assertEqual(json.loads(body), dict(id="1", quote=expected, result="ACCEPTED"))
+                    ch.basic_ack(method.delivery_tag)
+
     def test_reference_conversion(self):
         config = "../../examples/reporting-references.yaml"
         with simulator(BINARY, PASSWORD, False, config, ["--allow-transform", "fixed_reference@1"]) as app:

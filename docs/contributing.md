@@ -23,11 +23,11 @@ python -B scripts/test_release.py
 [CI](../.github/workflows/ci.yml) uses GitHub Actions on pull requests and pushes to main with read-only repository access. Run formatting and Clippy on Linux, and the test suite including the reporting example on Linux and Windows. Build the release binary on both platforms. The normal Rust suite uses ephemeral ports and works without Docker. The Linux job also runs the following Docker release checks from the repository root.
 
 ```sh
-docker build --tag bis:1.3.0 .
+docker build --tag bis:1.4.0 .
 cargo test --locked --test http docker::image_contract -- --ignored --exact
 ```
 
-Confirm one Docker test ran and passed, including [business rules](business-rules.md) and [approved reference parsing](transformations.md). It launches temporary read-only containers on dynamically assigned host loopback ports. It verifies the default static scenario, managed lifecycle, timed reporting workflow, imported scenario, strict request validation, opt-in dashboard inspection, designer validation, retry faults, assertion results, templates, authenticated requests, a mounted example, named-volume recovery, SIGTERM with an admitted request and invalid startup, then removes the containers. The test uses a local engine and local image. Review both base image digests for updates at release time. Keep the image tag aligned with Cargo.toml, CI and the README. Registry publication is separate.
+Confirm one Docker test ran and passed, including [business rules](business-rules.md), [approved reference parsing](transformations.md) and [scripted fees](scripting.md). It launches temporary read-only containers on dynamically assigned host loopback ports. It verifies the default static scenario, managed lifecycle, timed reporting workflow, imported scenario, strict request validation, opt-in dashboard inspection, designer validation, retry faults, assertion results, templates, authenticated requests, a mounted example, named-volume recovery, SIGTERM with an admitted request and invalid startup, then removes the containers. The test uses a local engine and local image. Review both base image digests for updates at release time. Keep the image tag aligned with Cargo.toml, CI and the README. Registry publication is separate.
 
 Run [AMQP compatibility and recovery checks](../experiments/amqp/README.md#production-binary) before a messaging release. The normal Cargo tests stay offline. CI runs both client libraries against each release build and the stored trace. Compare with the pinned RabbitMQ image separately.
 
@@ -41,7 +41,7 @@ Run [AMQP compatibility and recovery checks](../experiments/amqp/README.md#produ
 
 ### Distribution checks
 
-[CI](../.github/workflows/ci.yml) packages each optimized x86-64 executable with tracked examples, guides, revision, README and license. [The packager](../scripts/package.py) unpacks it and runs offline validation, the [first run](getting-started.md), the [business rules walkthrough](../examples/business_rules.py), [both parser versions](../examples/transforms.py), the [dashboard](../tests/dashboard.cjs), [designer replay](../tests/designer.cjs) and [workspace recovery and verification builder](../tests/workspace.cjs) and [shared access](../tests/shared.cjs) browser tests on Windows Edge and Linux Chrome. To reproduce, use Python 3.11+, Node 22+, the installed browser, a clean checkout and a release build. Run `npm install --prefix local/browser --ignore-scripts --no-audit --no-fund playwright-core@1.66.1`, set `NODE_PATH` to the absolute path of `local/browser/node_modules`, then run `python scripts/package.py`. These tools are only for verification and packaging.
+[CI](../.github/workflows/ci.yml) packages each optimized x86-64 executable with tracked examples, guides, revision, README and license. [The packager](../scripts/package.py) unpacks it and runs offline validation, the [first run](getting-started.md), the [business rules walkthrough](../examples/business_rules.py), [both parser versions](../examples/transforms.py), [fee fixtures and HTTP runs](../examples/fees.py), the [dashboard](../tests/dashboard.cjs), [designer replay](../tests/designer.cjs) and [workspace recovery and verification builder](../tests/workspace.cjs) and [shared access](../tests/shared.cjs) browser tests on Windows Edge and Linux Chrome. To reproduce, use Python 3.11+, Node 22+, the installed browser, a clean checkout and a release build. Run `npm install --prefix local/browser --ignore-scripts --no-audit --no-fund playwright-core@1.66.1`, set `NODE_PATH` to the absolute path of `local/browser/node_modules`, then run `python scripts/package.py`. These tools are only for verification and packaging.
 
 Run the [reporting budget check](performance.md) on the reference host. Record the reviewed commit, tree, lockfile, toolchain, compatibility tests, benchmark results and limitations. The [offline gate tests](../scripts/test_release.py) exercise approval, failed checks, changed revisions and archive integrity.
 
@@ -50,7 +50,7 @@ Use the successful **main** push run of Rust checks at the reviewed SHA. Downloa
 After explicit approval and verification of the annotated tag, dispatch [Publish verified release](../.github/workflows/image.yml) on that tag. Substitute the recorded values in this example.
 
 ```sh
-gh workflow run image.yml --ref v1.3.0 -f revision=FULL_SHA -f run_id=MAIN_RUN_ID -f sums=SHA256_OF_SHA256SUMS -f approval=publish-v1.3.0
+gh workflow run image.yml --ref v1.4.0 -f revision=FULL_SHA -f run_id=MAIN_RUN_ID -f sums=SHA256_OF_SHA256SUMS -f approval=publish-v1.4.0
 ```
 
 [The release verifier](../scripts/release.py) checks approval, main, tag, successful run and download identities. The workflow tests the labeled image, creates and downloads the draft assets, pushes the versioned image, checks anonymous access and publishes the draft. It compares all three public files with the reviewed bytes. Independently confirm the public downloads, image digest, revision, version and [dashboard walkthrough](../README.md#try-the-dashboard). Record results with the review. Publication spans two services. Inspect partial results before recovery and never move a published tag or overwrite a versioned image.

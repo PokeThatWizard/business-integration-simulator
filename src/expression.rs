@@ -151,13 +151,12 @@ fn available(scope: Scope<'_>, path: &[Value]) -> bool {
 fn check_transform_input(
     value: &Value,
     data: &Records,
-    transform: &crate::transforms::Builtin,
+    transform: &crate::transforms::Binding,
 ) -> std::result::Result<(), String> {
     use Op::*;
     let literal = |v: &Value| {
         transform
-            .invoke(v)
-            .map(|_| ())
+            .check_literal(v)
             .map_err(|e| format!("transform literal: {}", e.1))
     };
     if !value.is_object() {
@@ -170,12 +169,18 @@ fn check_transform_input(
             check_transform_input(&args[1], data, transform)?;
             check_transform_input(&args[2], data, transform)
         }
-        Get | Unique | Trim | Upper | Lower | Concat | Add | Sub | Mul | Div | Round => Ok(()),
+        Get | Unique => Ok(()),
+        _ if matches!(transform, crate::transforms::Binding::Script(_)) => {
+            Err("script requires an input object from get or literal".into())
+        }
+        Trim | Upper | Lower | Concat | Add | Sub | Mul | Div | Round => Ok(()),
         Transform
             if args[0]
                 .as_str()
                 .and_then(|alias| data.transforms.get(alias))
-                .is_some_and(|t| t.returns_string()) =>
+                .is_some_and(
+                    |t| matches!(t,crate::transforms::Binding::Builtin(b) if b.returns_string()),
+                ) =>
         {
             Ok(())
         }
@@ -400,7 +405,8 @@ fn apply(
                 .transforms
                 .get(text(&args[0])?)
                 .ok_or(TYPE)?;
-            implementation.invoke(&eval(&args[1])?)?
+            let value = eval(&args[1])?;
+            implementation.invoke(&value, budget)?
         }
         Find => {
             let target = eval(&args[2])?;

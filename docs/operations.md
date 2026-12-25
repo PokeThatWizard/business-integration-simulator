@@ -6,7 +6,7 @@ See [AMQP connection settings](messaging.md#connection-settings) for loopback cr
 
 ## Transformation approvals
 
-Use `bis --list-transforms` to inspect bundled versions. Pass [explicit approvals](transformations.md#failures-and-upgrades) for the startup scenario and all saved and active revisions when starting, backing up or restoring the workspace. Keep these flags in operator configuration.
+Use `bis --list-transforms` to inspect bundled versions. Pass [explicit approvals](transformations.md#failures-and-upgrades) for the startup scenario and all saved and active revisions when starting, backing up or restoring the workspace. Keep these flags in operator configuration. Supply each [script file](scripting.md) with a separate `--script FILE`. BIS reads the file at startup. Preserve the source snapshots separately from SQLite backups.
 
 ## Offline commands
 

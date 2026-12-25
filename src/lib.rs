@@ -14,6 +14,8 @@ mod instances;
 mod messaging;
 mod openapi;
 mod schema;
+mod script;
+pub use script::check_script;
 mod storage;
 mod transforms;
 pub use transforms::TransformPolicy;

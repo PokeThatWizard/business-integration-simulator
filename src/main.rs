@@ -14,7 +14,30 @@ use std::{
 
 #[derive(Parser)]
 #[command(name = "bis", version, about)]
+// Docker supplies --bind through its entry point even for offline commands.
+#[command(group(clap::ArgGroup::new("script_check")
+    .args(["check_script","fixtures"]).multiple(true)
+    .conflicts_with_all([
+        "script","allow_transform","config","validate","backup_to","restore_to",
+        "metrics","json_logs","shared","import_openapi","update_openapi","output",
+        "openapi","strict","port","dashboard","catalog","catalog_webhooks",
+        "history_limit","history_ttl_seconds","database","database_limit_mib","amqp_port"
+    ])))]
 struct Args {
+    /// Register and approve a local script snapshot. Repeat for more.
+    #[arg(
+        long,
+        requires = "config",
+        conflicts_with = "import_openapi",
+        value_name = "FILE"
+    )]
+    script: Vec<PathBuf>,
+    /// Compile a script and print the typed contract and exact pin.
+    #[arg(long, value_name = "FILE")]
+    check_script: Option<PathBuf>,
+    /// Run input/expected pairs with --check-script.
+    #[arg(long, requires = "check_script", value_name = "FILE")]
+    fixtures: Option<PathBuf>,
     /// List bundled transformation contracts as JSON and exit.
     #[arg(long, exclusive = true)]
     list_transforms: bool,
@@ -24,7 +47,7 @@ struct Args {
     /// Path to a schema 1, 2, 3, 4 or 5 YAML scenario
     #[arg(
         long,
-        required_unless_present_any = ["import_openapi","generate_key","init_shared","list_transforms"],
+        required_unless_present_any = ["import_openapi","generate_key","init_shared","list_transforms","check_script"],
         conflicts_with = "import_openapi"
     )]
     config: Option<PathBuf>,
@@ -115,7 +138,20 @@ async fn run(args: Args) -> Result<(), String> {
         );
         return Ok(());
     }
-    let transforms = TransformPolicy::new(&args.allow_transform)?;
+    if let Some(path) = args.check_script {
+        let fixtures = args.fixtures.as_deref().map(read).transpose()?;
+        let report =
+            business_integration_simulator::check_script(&read(&path)?, fixtures.as_deref())
+                .map_err(|e| format!("{}: {e}", path.display()))?;
+        println!("{report}");
+        return Ok(());
+    }
+    let mut transforms = TransformPolicy::new(&args.allow_transform)?;
+    for path in &args.script {
+        transforms
+            .register_script(&read(path)?)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+    }
     if args.generate_key || args.init_shared.is_some() {
         let (key, hash) = business_integration_simulator::generate_key()?;
         if let Some(path) = args.init_shared {

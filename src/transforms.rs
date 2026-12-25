@@ -1,12 +1,35 @@
-//! Bundled, pure transformations. The registry is the only source of executable code.
-use crate::{actions::Failure, config::check_name};
+//! Pure transformations. The operator owns all approvals and script registration.
+use crate::{actions::Failure, config::check_name, expression::Budget, script::Script};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 const INVALID: Failure = Failure(422, "invalid_transform_input");
 const BAD_RESULT: Failure = Failure(500, "invalid_transform_output");
 type Conversion = fn(&str) -> Result<Value, Failure>;
-pub(crate) type Bindings = BTreeMap<String, &'static Builtin>;
+pub(crate) type Bindings = BTreeMap<String, Binding>;
+
+#[derive(Clone)]
+pub(crate) enum Binding {
+    Builtin(&'static Builtin),
+    Script(Arc<Script>),
+}
+
+impl Binding {
+    pub fn check_literal(&self, value: &Value) -> Result<(), Failure> {
+        match self {
+            Self::Builtin(t) => t.invoke(value).map(|_| ()),
+            Self::Script(s) => s.check_input(value).map_err(|(_, e)| e),
+        }
+    }
+
+    pub fn invoke(&self, value: &Value, budget: &mut Budget) -> Result<Value, Failure> {
+        match self {
+            Self::Builtin(t) => t.invoke(value),
+            Self::Script(s) => s.invoke(value, budget).map_err(|(_, e)| e),
+        }
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Output {
@@ -49,18 +72,36 @@ static REGISTRY: [Builtin; 3] = [
 
 /// Operator approval is independent of the scenario and never serialized.
 #[derive(Clone, Default)]
-pub struct TransformPolicy(BTreeSet<&'static str>);
+pub struct TransformPolicy {
+    builtins: BTreeSet<&'static str>,
+    scripts: BTreeMap<String, Arc<Script>>,
+}
 
 impl TransformPolicy {
     pub fn new(ids: &[String]) -> Result<Self, String> {
         let mut policy = Self::default();
         for id in ids {
             let item = lookup(id)?;
-            if !policy.0.insert(item.id) {
+            if !policy.builtins.insert(item.id) {
                 return Err(format!("duplicate transform approval {id}"));
             }
         }
         Ok(policy)
+    }
+
+    /// Approve one source snapshot. No file paths enter the registry.
+    pub fn register_script(&mut self, source: &str) -> Result<String, String> {
+        if self.scripts.len() >= 16 {
+            return Err("at most 16 scripts may be registered".into());
+        }
+        let script = Script::compile(source)?;
+        if self.scripts.contains_key(&script.version) {
+            return Err("duplicate script version".into());
+        }
+        let pin = script.pin.clone();
+        self.scripts
+            .insert(script.version.clone(), Arc::new(script));
+        Ok(pin)
     }
 
     /// All built-ins in stable order, regardless of workspace approvals.
@@ -72,8 +113,9 @@ impl TransformPolicy {
         Value::Array(
             REGISTRY
                 .iter()
-                .filter(|t| self.0.contains(t.id))
+                .filter(|t| self.builtins.contains(t.id))
                 .map(Builtin::describe)
+                .chain(self.scripts.values().map(|s| s.describe()))
                 .collect(),
         )
     }
@@ -85,16 +127,31 @@ impl TransformPolicy {
         let mut bindings = Bindings::new();
         for (alias, id) in declarations {
             check_name(&alias).map_err(|e| format!("transforms: {e}"))?;
+            if let Some((version, _)) = id.split_once(':') {
+                let script = self
+                    .scripts
+                    .get(version)
+                    .filter(|s| s.pin == id)
+                    .ok_or("script missing or source digest mismatch, check --script files")?;
+                bindings.insert(alias, Binding::Script(script.clone()));
+                continue;
+            }
             let item = lookup(&id)?;
-            if !self.0.contains(item.id) {
+            if !self.builtins.contains(item.id) {
                 return Err(format!(
                     "transform {id} requires operator approval (--allow-transform {id})"
                 ));
             }
-            bindings.insert(alias, item);
+            bindings.insert(alias, Binding::Builtin(item));
         }
         Ok(bindings)
     }
+}
+
+pub(crate) fn reserved(name: &str) -> bool {
+    REGISTRY
+        .iter()
+        .any(|t| t.id.split_once('@').is_some_and(|(n, _)| n == name))
 }
 
 fn lookup(id: &str) -> Result<&'static Builtin, String> {
@@ -135,17 +192,18 @@ impl Builtin {
     }
 }
 
+pub(crate) fn iso(v: &Value) -> bool {
+    v.as_str().is_some_and(|s| {
+        s.len() == 10
+            && s.is_ascii()
+            && s.as_bytes()[4] == b'-'
+            && s.as_bytes()[7] == b'-'
+            && date(&s.replace('-', "")).is_ok()
+    })
+}
+
 impl Output {
     fn accepts(self, value: &Value) -> bool {
-        let iso = |v: &Value| {
-            v.as_str().is_some_and(|s| {
-                s.len() == 10
-                    && s.is_ascii()
-                    && s.as_bytes()[4] == b'-'
-                    && s.as_bytes()[7] == b'-'
-                    && date(&s.replace('-', "")).is_ok()
-            })
-        };
         if self == Self::Date {
             return iso(value);
         }
@@ -262,7 +320,8 @@ mod tests {
           - derive:"#);
         let scenario = crate::config::load_approved(&doc, None, false, &policy).unwrap();
         let mut data = scenario.initial.unwrap();
-        std::sync::Arc::make_mut(&mut data.transforms).insert("decode".into(), &BAD);
+        std::sync::Arc::make_mut(&mut data.transforms)
+            .insert("decode".into(), Binding::Builtin(&BAD));
         let before = serde_json::to_value(data.checkpoint().unwrap()).unwrap();
         let error = scenario.routes[0].rules[0]
             .program

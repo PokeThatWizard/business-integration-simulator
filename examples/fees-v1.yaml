@@ -1,0 +1,8 @@
+- input: { currency: EUR, submitted: "2026-12-24", amount: "100" }
+  expected: { accepted: true, fee: "1", reason: STANDARD }
+- input: { currency: EUR, submitted: "2026-12-25", amount: "100" }
+  expected: { accepted: true, fee: "0", reason: WAIVED }
+- input: { currency: USD, submitted: "2026-12-25", amount: "125.25" }
+  expected: { accepted: true, fee: "2.5", reason: STANDARD }
+- input: { currency: GBP, submitted: "2026-12-24", amount: "100" }
+  expected: { accepted: false, fee: "0", reason: UNSUPPORTED_CURRENCY }

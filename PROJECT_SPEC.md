@@ -1,7 +1,7 @@
 # Business Integration Simulator — Project Specification
 
 **Planning baseline:** 2026-12-19  
-**Status:** [v1.3.0](docs/releases/v1.3.0.md) adds [versioned Rust transformations](docs/transformations.md). [v1.2.0](docs/releases/v1.2.0.md) adds [data-driven business rules](docs/business-rules.md). [v1.1.0](docs/releases/v1.1.0.md) adds [local AMQP messaging](docs/messaging.md) alongside HTTP. [v1.0.0](docs/releases/v1.0.0.md) defines [1.x compatibility](docs/compatibility.md) and adds [offline validation, verified backups, shutdown and diagnostics](docs/operations.md) to local and [shared workspaces](docs/shared.md). It supports local OpenAPI import and request validation alongside timed workflows, isolated instances and static responses. Later milestones remain planned.
+**Status:** [v1.4.0](docs/releases/v1.4.0.md) adds [sandboxed scripts](docs/scripting.md). [v1.3.0](docs/releases/v1.3.0.md) adds [versioned Rust transformations](docs/transformations.md). [v1.2.0](docs/releases/v1.2.0.md) adds [data-driven business rules](docs/business-rules.md). [v1.1.0](docs/releases/v1.1.0.md) adds [local AMQP messaging](docs/messaging.md) alongside HTTP. [v1.0.0](docs/releases/v1.0.0.md) defines [1.x compatibility](docs/compatibility.md) and adds [offline validation, verified backups, shutdown and diagnostics](docs/operations.md) to local and [shared workspaces](docs/shared.md). It supports local OpenAPI import and request validation alongside timed workflows, isolated instances and static responses. Later milestones remain planned.
 
 **Project identity:** Independent Rust open-source simulator. ETRM is the initial reference domain, not a dependency of the engine.
 
@@ -34,7 +34,7 @@ The primary user may be a developer, QA engineer or business analyst. The first 
 | Protocols | REST and outbound webhooks today. An optional embedded AMQP 0-9-1 broker shares instance state. |
 | Behavior | Static and dynamic responses; request matching; conditions; state; data manipulation; scheduled and triggered actions. |
 | State | Generic, instance-local data and workflow state, with a repeatable initial state. |
-| Configuration | Declarative files and reusable templates. Schema 5 supports structured expressions and operator-approved built-ins. Sandboxed scripting is planned for v1.4. |
+| Configuration | Declarative files and reusable templates. Schema 5 supports structured expressions, operator-approved built-ins and typed external scripts. |
 | Instances | Multiple concurrent instances; distinct URL prefixes; dynamic lifecycle. |
 | Runtime control | Preconfigured behavior and management API controls can both influence an instance. |
 | Time | Scheduled events, request-count triggers, manual triggers, state conditions and simulated time. |
@@ -204,7 +204,7 @@ v1.0 offers [Windows and Linux x86-64 archives](README.md#download-a-binary), an
 
 For shared deployment, a separate [operator policy](docs/shared.md#account-policy) specifies accounts, roles, resource limits and permitted destinations. Configured mock authentication is different from protecting the management API itself.
 
-Future protocol adapters use the common event/action engine. [Built-in Rust transformations](docs/transformations.md) establish the typed interface for [planned scripts and WebAssembly plugins](docs/roadmap.md#shared-transformation-contract). Operators approve implementations and capabilities. Scenarios pin versions and pass explicit inputs. The engine owns state, sequencing and effects. The core will not depend on proprietary ETRM interfaces.
+Future protocol adapters use the common event/action engine. [Built-in Rust transformations](docs/transformations.md) and [typed scripts](docs/scripting.md) share the invocation model for [planned WebAssembly plugins](docs/roadmap.md#shared-transformation-contract). Operators approve implementations and capabilities. Scenarios pin versions and pass explicit inputs. The engine owns state, sequencing and effects. The core will not depend on proprietary ETRM interfaces.
 
 ## 6. Configuration design
 
@@ -226,7 +226,7 @@ The [runnable reporting workflow](examples/reporting-workflow.yaml) replaces the
 
 ### Released milestones
 
-The current release is [v1.3.0](docs/releases/v1.3.0.md). The Cargo package is `business-integration-simulator` and the executable is `bis`. The [Docker build](README.md#docker) and [reporting workflow](README.md#try-a-reporting-workflow) are available today.
+The current release is [v1.4.0](docs/releases/v1.4.0.md). The Cargo package is `business-integration-simulator` and the executable is `bis`. The [Docker build](README.md#docker) and [reporting workflow](README.md#try-a-reporting-workflow) are available today.
 
 | Version | Deliverable | Acceptance criteria |
 |---|---|---|
@@ -243,6 +243,7 @@ The current release is [v1.3.0](docs/releases/v1.3.0.md). The Cargo package is `
 | v1.1 | Embedded AMQP 0-9-1 with progressive native client compatibility | [Submit through HTTP or AMQP](docs/messaging.md), consume correlated receipts through competing consumers or independent queues and recover unsettled work. |
 | v1.2 | [Data-driven business rules](docs/business-rules.md) | Compare equivalent results over HTTP and AMQP. Use exact decimal strings, conditional output and bounded ordered searches. Discard staged effects on evaluation failure. |
 | v1.3 | [Built-in transformations](docs/transformations.md) | Validate exact approvals and typed calls. Replay both versions after restart. Discard effects on failure. |
+| v1.4 | [Sandboxed scripts](docs/scripting.md) | Test client rules without rebuilding BIS. Pin exact source, enforce typed inputs and bounded execution, and replay fee schedules after recovery. |
 
 ### Planned milestones
 
@@ -250,7 +251,6 @@ The agreed sequence prioritizes authoring and portable replay before additional 
 
 | Target | Deliverable | Acceptance criteria |
 |---|---|---|
-| v1.4 | Sandboxed user-authored scripting | Implement, validate and test a client rule without rebuilding BIS. Enforce isolation and deterministic execution limits. |
 | v1.5 | Simulation packaging and portability | Validate, transfer and replay a complete project offline using locked resources. Keep operator policy and secrets outside the archive. |
 | v1.6 | Additional protocols | Exercise one new protocol against the same report state and clock as HTTP. Verify equivalent outcomes and protocol-specific errors. |
 | v1.7 | WebAssembly plugins | Install and run an independently compiled, approved plugin with the shared contract. Verify the same behavior on Windows, Linux and Docker. |
@@ -348,7 +348,6 @@ The [development tooling review](docs/contributing.md#development-tools) covers 
 
 | Target | Decisions to resolve |
 |---|---|
-| v1.4 | Scripting language, sandbox, allowed context, resource budgets and diagnostics. |
 | v1.5 | Manifest and lock formats, portable archive layout, integrity checks and offline commands. |
 | v1.6 | First additional protocol and the minimum behavior a real client needs. |
 | v1.7 | WebAssembly runtime, host interface, permissions, installation and upgrade policy. |
@@ -357,4 +356,4 @@ The [development tooling review](docs/contributing.md#development-tools) covers 
 
 ## 10. Next step
 
-Retain the [v1.3 transformation checks](docs/v1.3-design.md#acceptance-checks) and earlier regressions. Evaluate [v1.4 scripting](docs/roadmap.md#v14-sandboxed-user-authored-scripting) against the fee schedule example. Decide how to bound execution and preserve approved versions across restart before choosing a runtime.
+Retain the [v1.4 script checks](docs/v1.4-design.md#acceptance-checks) and earlier regressions. Design [v1.5 portable projects](docs/roadmap.md#v15-simulation-packaging-and-portability) around offline replay of the reporting scenario, script pins and independent fixtures. Keep operator permissions local.

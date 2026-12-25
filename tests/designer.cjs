@@ -69,6 +69,16 @@ module.exports = async function designer(browser, origin, binary) {
     assert.equal(JSON.parse(await save("#download")).transforms.other, "fixed_reference@1");
     await click("#library");
     assert.equal(await page.locator("#templates button").count(), 11);
+    await upload("#open", "examples/reporting-fees.yaml");
+    await click("#transforms");
+    assert.match(await page.innerText("#panel"), /fees@1:[a-f0-9]{64}/);
+    assert.match(await page.innerText("#panel"), /"amount":"decimal"/);
+    await click("#validate");
+    await page.waitForSelector("#preview[open]");
+    assert.equal(await page.innerText("#command"), "bis --config reporting-fees.json --port 8081 --script fees-v1.bis --dashboard");
+    const fees = JSON.parse(await save("#download"));
+    assert.match(fees.transforms.pricing, /^fees@1:[a-f0-9]{64}$/);
+    await click("#library");
     if (process.env.BIS_DESIGN) await page.screenshot({path: process.env.BIS_DESIGN + "-start.png"});
     await page.getByText("Data-driven reporting", { exact: true }).click();
     await page.waitForSelector("#panel textarea");
