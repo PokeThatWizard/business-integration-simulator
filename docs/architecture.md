@@ -2,6 +2,8 @@
 
 ## Embedded AMQP
 
+[Schema 5](business-rules.md) uses a [pure evaluator](../src/expression.rs) with trigger-specific inputs and a budget shared by the attempted predicates and the selected program. The [fixed-point decimal type](../src/decimal.rs) checks range and exactness without floating point. Searches traverse the staged instance's ordered records. Events compute updates from a single snapshot, prepare receipts and webhook data from the resulting record and commit only after successful rendering. Read-only assertions see a redacted interaction. See [the design decisions](v1.2-design.md#decisions-before-implementation).
+
 [Schema 4](messaging.md) extends the instance transaction. The [queue model](../src/messaging.rs) owns bounded topology, ordering, credit, copy identity, retry and settlement. Immutable payloads are shared by fanout copies, with every copy charged against capacity. One transition reserves all required destinations. A full destination prevents every related write and publication.
 
 [The adapter](../src/amqp.rs) uses amq-protocol 10.9.0 with default features disabled for frame encoding and decoding. The [two-client experiment](../experiments/amqp/README.md) justified using this codec for both directions. Session authentication, frame and body bounds, channel tags, timers and socket effects remain outside the decision model. A generation-bound ticket gates each mutation. Network writes follow the instance commit.
@@ -66,7 +68,7 @@ The [snapshot](management-api.md#dashboard-inspection) captures immutable handle
 
 ## Scenario authoring
 
-The [designer](designer.md) edits the uncompiled definition in a browser tab. Selecting a built-in template reads one of nine embedded files. No server-side file access, persistence or runtime replacement is needed. A second process can run the export without touching existing instances. Dashboard opt-in keeps all designer routes outside schema 1 and headless dispatch.
+The [designer](designer.md) edits the uncompiled definition in a browser tab. Selecting a built-in template reads one of ten embedded files. No server-side file access, persistence or runtime replacement is needed. A second process can run the export without touching existing instances. Dashboard opt-in keeps all designer routes outside schema 1 and headless dispatch.
 
 The [document adapter](../src/designer.rs) checks the source tree against the normalized export and loads the download through the production validator. The HTTP adapter runs validation in a blocking task with two permits per server. The worker owns its permit through completion, including client disconnects. The [browser](../src/designer.js) keeps number tokens and edited JSON fragments intact for that check. The model preserves declaration order even when execution would sort rules by priority. The [acceptance plan](v0.6-design.md) describes the trade-offs.
 

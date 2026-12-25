@@ -1,0 +1,104 @@
+schema_version: 5
+name: reporting-rules
+initial_data: { reports: {} }
+messaging:
+  exchanges:
+    submissions: { type: direct }
+    receipts: { type: fanout }
+  queues:
+    submit: {}
+    reporting: {}
+    audit: {}
+  bindings:
+    - { exchange: submissions, key: submit, queue: submit }
+    - { exchange: receipts, queue: reporting }
+    - { exchange: receipts, queue: audit }
+  handlers:
+    - queue: submit
+      actions:
+        - skip_if: { ne: [{ unique: [{ find: [reports, [external], { upper: [{ trim: [{ get: [body, trade_id] }] }] }] }] }, null] }
+        - derive: { as: external, expr: { upper: [{ trim: [{ get: [body, trade_id] }] }] } }
+        - generate_id: { as: id }
+        - store:
+            collection: reports
+            key: "${vars.id}"
+            value:
+              external: "${vars.external}"
+              trade: "${message.body}"
+              amount: { $expr: { mul: [{ get: [body, price] }, { get: [body, quantity] }] } }
+              submitted_ms: { $expr: { now_ms: [] } }
+              technical: PENDING
+              validation: PENDING
+        - schedule: { event: technical, key: "${vars.id}", after_ms: 5000 }
+        - schedule: { event: validate, key: "${vars.id}", after_ms: 15000 }
+workflow:
+  clock: virtual
+  events:
+    technical:
+      collection: reports
+      set: { technical: ACCEPTED }
+      publish:
+        exchange: receipts
+        correlation_id: "${record.external}"
+        json: { reference: "${event.key}", stage: technical, result: "${record.technical}" }
+    validate:
+      collection: reports
+      when: { technical: ACCEPTED, validation: PENDING }
+      set:
+        validation: { $expr: { if: [{ eq: [{ get: [record, trade, declared] }, { count: [{ get: [record, trade, parties] }] }] }, ACCEPTED, REJECTED] } }
+        reason: { $expr: { if: [{ eq: [{ get: [record, trade, declared] }, { count: [{ get: [record, trade, parties] }] }] }, null, PARTY_COUNT_MISMATCH] } }
+        checked_ms: { $expr: { now_ms: [] } }
+      publish:
+        exchange: receipts
+        correlation_id: "${record.external}"
+        json:
+          reference: "${event.key}"
+          stage: validation
+          result: "${record.validation}"
+          reason: "${record.reason}"
+          amount: { $expr: { get: [record, amount] } }
+routes:
+  - method: POST
+    path: /reports
+    rules:
+      - name: retry
+        priority: 10
+        when:
+          expr: { ne: [{ unique: [{ find: [reports, [external], { upper: [{ trim: [{ get: [body, trade_id] }] }] }] }] }, null] }
+        actions:
+          - respond: { status: 200, json: { reference: { $expr: { unique: [{ find: [reports, [external], { upper: [{ trim: [{ get: [body, trade_id] }] }] }] }] } } } }
+      - name: submit
+        actions:
+          - derive: { as: external, expr: { upper: [{ trim: [{ get: [body, trade_id] }] }] } }
+          - generate_id: { as: id }
+          - store:
+              collection: reports
+              key: "${vars.id}"
+              value:
+                external: "${vars.external}"
+                trade: "${request.body}"
+                amount: { $expr: { mul: [{ get: [body, price] }, { get: [body, quantity] }] } }
+                submitted_ms: { $expr: { now_ms: [] } }
+                technical: PENDING
+                validation: PENDING
+          - schedule: { event: technical, key: "${vars.id}", after_ms: 5000 }
+          - schedule: { event: validate, key: "${vars.id}", after_ms: 15000 }
+          - respond: { status: 201, json: { reference: "${vars.id}" } }
+  - method: GET
+    path: /reports/{id}
+    rules:
+      - name: poll
+        actions:
+          - retrieve: { collection: reports, key: "${request.path.id}", as: report }
+          - respond:
+              status: 200
+              json:
+                report: "${vars.report}"
+                correction_required: { $expr: { eq: [{ get: [vars, report, validation] }, REJECTED] } }
+  - method: GET
+    path: /reports
+    rules:
+      - name: batch
+        actions:
+          - list: { collection: reports, as: all }
+          - respond: { status: 200, json: "${vars.all}" }

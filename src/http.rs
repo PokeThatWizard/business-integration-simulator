@@ -59,7 +59,7 @@ impl Workspace {
     /// Enable aggregate metrics and/or best-effort JSON logs before serving.
     pub fn with_diagnostics(mut self, metrics: bool, json: bool) -> Result<Self, String> {
         if metrics && self.0.scenario.initial.is_none() {
-            return Err("--metrics requires schema 2 or 3".into());
+            return Err("--metrics requires schema 2, 3, 4 or 5".into());
         }
         self.0.instances.diagnostics =
             Arc::new(crate::diagnostics::Diagnostics::new(metrics, json)?);
@@ -76,7 +76,7 @@ impl Workspace {
         let scenario = crate::load_with_contract(text, external, strict)?;
         if scenario.initial.is_none() {
             if options.dashboard {
-                return Err("--dashboard requires schema 2 or 3".into());
+                return Err("--dashboard requires schema 2, 3, 4 or 5".into());
             }
             if options.shared.is_some()
                 || options.database.is_some()
@@ -85,7 +85,7 @@ impl Workspace {
                 || options.history_ttl_seconds.is_some()
                 || options.history_limit != 256
             {
-                return Err("workspace options require schema 2 or 3".into());
+                return Err("workspace options require schema 2, 3, 4 or 5".into());
             }
         }
         if !(1..=1024).contains(&options.history_limit)
@@ -221,7 +221,7 @@ pub fn app(scenario: Scenario) -> Router {
 /// Enable local inspection of all stored records. Use only with trusted clients.
 pub fn dashboard_app(scenario: Scenario) -> Result<Router, String> {
     if scenario.initial.is_none() {
-        return Err("--dashboard requires schema 2 or 3".into());
+        return Err("--dashboard requires schema 2, 3, 4 or 5".into());
     }
     Ok(router(scenario, true))
 }
@@ -666,11 +666,12 @@ fn execute<'a>(
         .and_then(|r| r.flow.as_mut())
         .map(|flow| flow.count(route.index))
         .transpose()?;
-    match route.decide(input, records.as_deref(), number) {
+    let mut budget = Default::default();
+    match route.decide(input, records.as_deref(), number, &mut budget)? {
         Decision::Matched(rule) => {
             *selected = Some(rule.name.as_str());
             rule.program
-                .execute(records, &input.path, input.json.as_ref())
+                .run(records, &input.path, input.json.as_ref(), None, &mut budget)
         }
         Decision::Fallback(Some(reply)) => Ok(reply.clone()),
         Decision::Fallback(None) => Err(Failure(404, "no_matching_rule")),

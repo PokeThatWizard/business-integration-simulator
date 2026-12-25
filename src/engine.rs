@@ -75,6 +75,7 @@ pub(crate) type Fields = BTreeMap<String, String>;
 
 #[derive(Default, Debug, PartialEq)]
 pub(crate) struct Conditions {
+    pub expr: Option<Value>,
     pub path: Fields,
     pub record: Option<crate::workflow::RecordMatch>,
     pub request_number: Option<u64>,
@@ -86,9 +87,13 @@ pub(crate) struct Conditions {
 impl Conditions {
     // Requires a single occurrence of each requested field. The adapter removes repeats.
     pub fn matches(&self, actual: &Self) -> bool {
-        self.record
+        self.expr
             .as_ref()
-            .is_none_or(|r| actual.record.as_ref() == Some(r))
+            .is_none_or(|e| actual.expr.as_ref() == Some(e))
+            && self
+                .record
+                .as_ref()
+                .is_none_or(|r| actual.record.as_ref() == Some(r))
             && self
                 .request_number
                 .is_none_or(|n| actual.request_number == Some(n))
@@ -198,9 +203,9 @@ impl Route {
     }
 
     pub fn needs_json(&self) -> bool {
-        self.rules
-            .iter()
-            .any(|r| r.conditions.json.is_some() || r.program.needs_body())
+        self.rules.iter().any(|r| {
+            r.conditions.json.is_some() || r.conditions.expr.is_some() || r.program.needs_body()
+        })
     }
 
     pub fn decide(
@@ -208,18 +213,32 @@ impl Route {
         request: &Conditions,
         records: Option<&Records>,
         number: Option<u64>,
-    ) -> Decision<'_> {
-        match self.rules.iter().find(|r| {
-            let when = &r.conditions;
-            when.matches_input(request)
-                && when.request_number.is_none_or(|n| Some(n) == number)
-                && when.record.as_ref().is_none_or(|condition| {
-                    records.is_some_and(|data| condition.matches(data, &request.path))
-                })
-        }) {
-            Some(rule) => Decision::Matched(rule),
-            None => Decision::Fallback(self.fallback.as_ref()),
+        budget: &mut crate::expression::Budget,
+    ) -> Result<Decision<'_>, crate::actions::Failure> {
+        for rule in &self.rules {
+            let when = &rule.conditions;
+            if !when.matches_input(request)
+                || when.request_number.is_some_and(|n| Some(n) != number)
+                || when
+                    .record
+                    .as_ref()
+                    .is_some_and(|c| !records.is_some_and(|data| c.matches(data, &request.path)))
+            {
+                continue;
+            }
+            if let Some(expr) = &when.expr {
+                let input = crate::expression::Inputs {
+                    path: Some(&request.path),
+                    body: request.json.as_ref(),
+                    ..Default::default()
+                };
+                if !crate::expression::predicate(expr, &input, records, budget)? {
+                    continue;
+                }
+            }
+            return Ok(Decision::Matched(rule));
         }
+        Ok(Decision::Fallback(self.fallback.as_ref()))
     }
 }
 
@@ -317,7 +336,10 @@ mod tests {
                             }
                         }
                         for _ in 0..2 {
-                            let actual = match scenario.routes[0].decide(&request, None, None) {
+                            let actual = match scenario.routes[0]
+                                .decide(&request, None, None, &mut Default::default())
+                                .unwrap()
+                            {
                                 Decision::Matched(r) => Some((r.name.as_str(), r.priority)),
                                 Decision::Fallback(_) => None,
                             };

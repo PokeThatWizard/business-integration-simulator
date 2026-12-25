@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## [1.2.0](docs/releases/v1.2.0.md) — 2026-12-25
+
+- Added [schema 5 business rules](docs/business-rules.md) for comparisons, conditional JSON, exact decimal strings, transformations, instance time and bounded searches. Existing schemas retain their behavior.
+- Added a [reporting scenario](examples/reporting-rules.yaml), [runnable check](examples/business_rules.py), designer template, read-only HTTP verification expressions and derived loopback webhook data.
+- Added HTTP and AMQP parity checks, failure and retry regressions, recovery and budget boundaries. The Linux image bundles the scenario at `/etc/bis/rules.yaml`.
+
 ## [1.1.0](docs/releases/v1.1.0.md) — 2026-12-25
 
 - Added [schema 4 and an optional local AMQP 0-9-1 broker](docs/messaging.md). Share workflows across HTTP, incoming JSON messages and outgoing receipts. Inspect delivery attempts, inject faults and check queue state in the dashboard or API.

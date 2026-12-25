@@ -37,6 +37,8 @@ pub(crate) struct Event {
     #[serde(default, deserialize_with = "present")]
     pub webhook: Option<Target>,
     #[serde(default, deserialize_with = "present")]
+    pub webhook_data: Option<Value>,
+    #[serde(default, deserialize_with = "present")]
     pub publish: Option<crate::messaging::Publication>,
 }
 
@@ -161,6 +163,20 @@ impl Flow {
             if !seed.has_collection(&event.collection) {
                 return Err(format!("workflow.events.{name}: unknown collection"));
             }
+            if seed.expressions {
+                if event.set.contains_key("$expr") {
+                    return Err("set requires named record fields".into());
+                }
+                for value in event.set.values() {
+                    crate::messaging::event_template(value, seed)?
+                }
+            }
+            if let Some(payload) = &event.webhook_data {
+                if !seed.expressions || !matches!(event.webhook, Some(Target::Local { .. })) {
+                    return Err("webhook_data requires a schema 5 loopback webhook".into());
+                }
+                crate::messaging::event_template(payload, seed)?;
+            }
             if event.set.is_empty() || event.set.contains_key("") || event.when.contains_key("") {
                 return Err(format!(
                     "workflow.events.{name}: require a nonempty set and named fields"
@@ -240,7 +256,11 @@ impl Flow {
     }
 }
 
-pub(crate) fn apply(event: &Event, key: &str, records: &mut Records) -> Result<(), Failure> {
+pub(crate) fn apply(
+    event: &Event,
+    key: &str,
+    records: &mut Records,
+) -> Result<Option<Value>, Failure> {
     let mut value = records.read(&event.collection, key)?;
     let fields = value
         .as_object_mut()
@@ -248,17 +268,40 @@ pub(crate) fn apply(event: &Event, key: &str, records: &mut Records) -> Result<(
     if !event.when.iter().all(|(k, v)| fields.get(k) == Some(v)) {
         return Err(Failure(409, "condition_failed"));
     }
-    fields.extend(event.set.clone());
-    let bytes = serde_json::to_vec(&value).map_err(|_| Failure(422, "expanded_json_limit"))?;
-    if let Some(p) = &event.publish {
-        let mut staged = records.clone();
-        staged.store(&event.collection, key.to_owned(), bytes)?;
-        crate::actions::publish_event(p, key, &value, &mut staged)?;
-        *records = staged;
-        Ok(())
+    let mut budget = crate::expression::Budget::default();
+    if records.expressions {
+        let template = Value::Object(event.set.clone());
+        let bytes = crate::actions::event_payload(&template, key, &value, records, &mut budget)?;
+        let updates: Map<String, Value> =
+            serde_json::from_slice(&bytes).map_err(|_| Failure(422, "expanded_json_limit"))?;
+        value
+            .as_object_mut()
+            .ok_or(Failure(422, "record_not_object"))?
+            .extend(updates);
     } else {
-        records.store(&event.collection, key.to_owned(), bytes)
+        fields.extend(event.set.clone());
     }
+    let bytes = serde_json::to_vec(&value).map_err(|_| Failure(422, "expanded_json_limit"))?;
+    if event.publish.is_none() && event.webhook_data.is_none() {
+        records.store(&event.collection, key.to_owned(), bytes)?;
+        return Ok(None);
+    }
+    let mut staged = records.clone();
+    staged.store(&event.collection, key.to_owned(), bytes)?;
+    if let Some(p) = &event.publish {
+        crate::actions::publish_event(p, key, &value, &mut staged, &mut budget)?;
+    }
+    let payload = if let Some(template) = &event.webhook_data {
+        let bytes = crate::actions::event_payload(template, key, &value, &staged, &mut budget)?;
+        if bytes.len() > 16384 {
+            return Err(Failure(422, "webhook_data_limit"));
+        }
+        Some(serde_json::from_slice(&bytes).map_err(|_| Failure(422, "expanded_json_limit"))?)
+    } else {
+        None
+    };
+    *records = staged;
+    Ok(payload)
 }
 #[cfg(test)]
 mod tests {

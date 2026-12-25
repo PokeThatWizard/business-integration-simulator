@@ -17,6 +17,7 @@ examples/**
 !examples/reporting-stateful.yaml
 !examples/reporting-workflow.yaml
 !examples/reporting-messaging.yaml
+!examples/reporting-rules.yaml
 !examples/reporting.openapi.yaml
 !examples/async.yaml
 !examples/outage.yaml

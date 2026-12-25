@@ -1,6 +1,6 @@
 # Roadmap from v1.0 onward
 
-[v1.1.0](releases/v1.1.0.md) is the messaging release. v1.2 has an agreed direction. Later milestones remain proposals. The [project specification](../PROJECT_SPEC.md#planned-milestones) owns scope and the [engineering strategy](../ENGINEERING_STRATEGY.md#8-progressive-rollout-and-release-checks) owns verification.
+[v1.2.0](releases/v1.2.0.md) adds business rules after [v1.1 messaging](messaging.md). Later milestones remain proposals. The [project specification](../PROJECT_SPEC.md#planned-milestones) owns scope and the [engineering strategy](../ENGINEERING_STRATEGY.md#8-progressive-rollout-and-release-checks) owns verification.
 
 | Target | Question a tester should be able to answer |
 | --- | --- |
@@ -56,7 +56,7 @@ These improvements have no scheduled release.
 
 ## v1.2 Data-driven business rules
 
-**Agreed direction.** Start with structured YAML expressions. Introduce comparisons, calculations, transformations and conditional output across HTTP, messaging, workflows and verification. Include exact decimal arithmetic and bounded, deterministically ordered record searches. See the [design and acceptance plan](v1.2-design.md).
+**Implemented.** [Schema 5](business-rules.md) supports structured YAML expressions, typed comparisons, exact decimal calculations, conditional output, transformations and bounded record searches. See the [design and acceptance plan](v1.2-design.md).
 
 **Reporting case.** A report declares two parties but contains one party record. A configured comparison rejects validation and reports a synthetic reason. Correcting the record and resubmitting produces acceptance. A literal equality check alone would miss other possible party counts.
 

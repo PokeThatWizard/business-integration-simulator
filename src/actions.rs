@@ -1,3 +1,4 @@
+use crate::expression::{self, Budget, Inputs};
 use crate::{
     MAX_BYTES,
     config::{ResponseDef, check_name},
@@ -32,6 +33,7 @@ pub(crate) type Collections = BTreeMap<String, BTreeMap<String, RecordText>>;
 
 #[derive(Clone, Default)]
 pub(crate) struct Records {
+    pub expressions: bool,
     pub flow: Option<crate::workflow::Flow>,
     pub broker: Option<Box<crate::messaging::Broker>>,
     collections: BTreeMap<String, Collection>,
@@ -86,6 +88,7 @@ impl Records {
             return Err("incompatible stored collections".into());
         }
         let mut data = Records {
+            expressions: self.expressions,
             sequence: saved.sequence,
             flow: self.flow.clone(),
             broker: self.broker.clone(),
@@ -150,6 +153,9 @@ impl Records {
         Ok(records)
     }
 
+    pub fn collection(&self, name: &str) -> Option<&Collection> {
+        self.collections.get(name)
+    }
     pub fn has_collection(&self, name: &str) -> bool {
         self.collections.contains_key(name)
     }
@@ -194,6 +200,12 @@ impl Records {
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum Action {
+    SkipIf(Value),
+    Derive {
+        #[serde(rename = "as")]
+        name: String,
+        expr: Value,
+    },
     GenerateId {
         #[serde(rename = "as")]
         name: String,
@@ -266,10 +278,28 @@ impl Scope<'_> {
         }
     }
 
+    fn expression(&mut self, value: &Value) -> Result<(), String> {
+        if !self.initial.expressions {
+            return Err("expressions require schema 5".into());
+        }
+        let scope = if self.message {
+            expression::Scope::Message(&self.vars)
+        } else {
+            self.needs_body = true;
+            expression::Scope::Http(self.capture, Some(&self.vars))
+        };
+        expression::validate(value, scope, Some(self.initial))
+    }
     fn template(&mut self, value: &Value) -> Result<(), String> {
         match value {
             Value::String(s) => self.reference(s),
             Value::Array(items) => items.iter().try_for_each(|v| self.template(v)),
+            Value::Object(map) if self.initial.expressions && map.contains_key("$expr") => {
+                if map.len() != 1 {
+                    return Err("$expr must occupy the entire value".into());
+                }
+                self.expression(&map["$expr"])
+            }
             Value::Object(map) => map.values().try_for_each(|v| self.template(v)),
             _ => Ok(()),
         }
@@ -287,6 +317,12 @@ impl Scope<'_> {
 
     fn step(&mut self, action: &Action) -> Result<(), String> {
         match action {
+            Action::SkipIf(expr) if self.message => self.expression(expr),
+            Action::SkipIf(_) => Err("skip_if requires an incoming message".into()),
+            Action::Derive { name, expr } => {
+                self.expression(expr)?;
+                self.define(name)
+            }
             Action::GenerateId { name } => self.define(name),
             Action::Store {
                 collection,
@@ -364,7 +400,10 @@ impl Program {
             vars: BTreeSet::new(),
             needs_body: true,
         };
-        for step in &steps {
+        for (index, step) in steps.iter().enumerate() {
+            if index != 0 && matches!(step, Action::SkipIf(_)) {
+                return Err("skip_if must be first".into());
+            }
             scope.step(step)?;
         }
         Ok(Self::Managed {
@@ -440,20 +479,13 @@ impl Program {
         )
     }
 
-    pub fn execute(
-        &self,
-        records: Option<&mut Records>,
-        path: &crate::engine::Fields,
-        body: Option<&Value>,
-    ) -> Result<Reply, Failure> {
-        self.run(records, path, body, None)
-    }
     pub fn run(
         &self,
         records: Option<&mut Records>,
         path: &crate::engine::Fields,
         body: Option<&Value>,
         correlation: Option<&Value>,
+        budget: &mut Budget,
     ) -> Result<Reply, Failure> {
         let (steps, response) = match self {
             Self::Static(reply) => return Ok(reply.clone()),
@@ -464,6 +496,7 @@ impl Program {
         let records = records.ok_or(Failure(500, "invalid_program"))?;
         let mut retrieval_budget = MAX_STORAGE;
         let mut bindings = Bindings {
+            record: None,
             correlation,
             path,
             body,
@@ -485,6 +518,16 @@ impl Program {
         for step in steps {
             let state = staged.as_mut().unwrap_or(records);
             match step {
+                Action::SkipIf(expr) => {
+                    if expression::predicate(expr, &bindings.inputs(), Some(state), budget)? {
+                        break;
+                    }
+                }
+                Action::Derive { name, expr } => {
+                    let value =
+                        expression::evaluate(expr, &bindings.inputs(), Some(state), budget)?;
+                    bindings.vars.insert(name, value);
+                }
                 Action::GenerateId { name } => {
                     bindings.vars.insert(name, Value::String(state.generate()?));
                 }
@@ -493,7 +536,8 @@ impl Program {
                     key,
                     value,
                 } => {
-                    state.store(collection, bindings.key(key)?, bindings.render(value)?)?;
+                    let bytes = bindings.render(value, state, budget)?;
+                    state.store(collection, bindings.key(key)?, bytes)?;
                 }
                 Action::Retrieve {
                     collection,
@@ -538,7 +582,8 @@ impl Program {
                 }
                 Action::Publish(p) => {
                     let correlation = bindings.string(&p.correlation_id)?;
-                    p.send(state, bindings.render(&p.json)?, correlation)?;
+                    let bytes = bindings.render(&p.json, state, budget)?;
+                    p.send(state, bytes, correlation)?;
                 }
                 Action::Respond(_) => return Err(Failure(500, "invalid_program")),
             }
@@ -546,7 +591,7 @@ impl Program {
         let json = response
             .json
             .as_ref()
-            .map(|value| bindings.render(value))
+            .map(|value| bindings.render(value, staged.as_ref().unwrap_or(records), budget))
             .transpose()?;
         if let Some(next) = staged {
             *records = next;
@@ -561,6 +606,7 @@ impl Program {
 }
 
 struct Bindings<'a> {
+    record: Option<&'a Value>,
     correlation: Option<&'a Value>,
     path: &'a crate::engine::Fields,
     body: Option<&'a Value>,
@@ -568,6 +614,17 @@ struct Bindings<'a> {
 }
 
 impl Bindings<'_> {
+    fn inputs(&self) -> Inputs<'_> {
+        Inputs {
+            body: self.body,
+            correlation: self.correlation,
+            vars: Some(&self.vars),
+            path: Some(self.path),
+            key: self.body,
+            record: self.record,
+            entry: None,
+        }
+    }
     fn lookup(&self, s: &str) -> Result<&Value, Failure> {
         if s == "${event.key}" {
             return self.body.ok_or(INVALID);
@@ -577,8 +634,8 @@ impl Bindings<'_> {
             .and_then(|v| v.strip_suffix('}'))
         {
             return self
-                .vars
-                .get(name)
+                .record
+                .and_then(|v| v.get(name))
                 .ok_or(Failure(422, "missing_event_field"));
         }
         if s == "${message.correlation_id}" {
@@ -613,19 +670,33 @@ impl Bindings<'_> {
         Ok(value.into())
     }
 
-    fn render(&self, template: &Value) -> Result<Vec<u8>, Failure> {
+    fn render(
+        &self,
+        template: &Value,
+        state: &Records,
+        budget: &mut Budget,
+    ) -> Result<Vec<u8>, Failure> {
         let mut value = template.clone();
         let mut remaining = MAX_BYTES;
-        self.expand(&mut value, &mut remaining)?;
+        self.expand(&mut value, &mut remaining, state, budget)?;
         let bytes = serde_json::to_vec(&value).map_err(|_| TOO_LARGE)?;
         // Reject values that could not be decoded on the next retrieval (nesting limit).
         if bytes.len() > MAX_BYTES || serde_json::from_slice::<Value>(&bytes).is_err() {
             return Err(TOO_LARGE);
         }
+        if state.expressions {
+            budget.render(bytes.len())?
+        }
         Ok(bytes)
     }
 
-    fn expand(&self, value: &mut Value, remaining: &mut usize) -> Result<(), Failure> {
+    fn expand(
+        &self,
+        value: &mut Value,
+        remaining: &mut usize,
+        state: &Records,
+        budget: &mut Budget,
+    ) -> Result<(), Failure> {
         match value {
             Value::String(s) if path_name(s).is_some() => {
                 *s = self.key(s)?;
@@ -640,12 +711,19 @@ impl Bindings<'_> {
             }
             Value::Array(items) => {
                 for item in items {
-                    self.expand(item, remaining)?;
+                    self.expand(item, remaining, state, budget)?;
                 }
+            }
+            Value::Object(map) if state.expressions && map.contains_key("$expr") => {
+                let result =
+                    expression::evaluate(&map["$expr"], &self.inputs(), Some(state), budget)?;
+                let len = serde_json::to_vec(&result).map_err(|_| TOO_LARGE)?.len();
+                *remaining = remaining.checked_sub(len).ok_or(TOO_LARGE)?;
+                *value = result;
             }
             Value::Object(map) => {
                 for item in map.values_mut() {
-                    self.expand(item, remaining)?;
+                    self.expand(item, remaining, state, budget)?;
                 }
             }
             _ => {}
@@ -654,29 +732,42 @@ impl Bindings<'_> {
     }
 }
 
+pub fn event_payload(
+    template: &Value,
+    key: &str,
+    value: &Value,
+    data: &Records,
+    budget: &mut Budget,
+) -> Result<Vec<u8>, Failure> {
+    let key = Value::String(key.into());
+    let bindings = Bindings {
+        record: Some(value),
+        path: &Default::default(),
+        body: Some(&key),
+        vars: BTreeMap::new(),
+        correlation: None,
+    };
+    bindings.render(template, data, budget)
+}
+
 pub fn publish_event(
     p: &crate::messaging::Publication,
     key: &str,
     value: &Value,
     data: &mut Records,
+    budget: &mut Budget,
 ) -> Result<(), Failure> {
     let key = Value::String(key.into());
-    let fields = value.as_object().ok_or(INVALID)?;
-    let vars = fields
-        .iter()
-        .map(|(k, v)| (k.as_str(), v.clone()))
-        .collect();
     let bindings = Bindings {
+        record: Some(value),
         path: &Default::default(),
         body: Some(&key),
-        vars,
+        vars: BTreeMap::new(),
         correlation: None,
     };
-    p.send(
-        data,
-        bindings.render(&p.json)?,
-        bindings.string(&p.correlation_id)?,
-    )
+    let correlation = bindings.string(&p.correlation_id)?;
+    let bytes = bindings.render(&p.json, data, budget)?;
+    p.send(data, bytes, correlation)
 }
 
 #[cfg(test)]

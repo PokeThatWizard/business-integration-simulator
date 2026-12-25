@@ -683,24 +683,33 @@ pub struct Publication {
     pub correlation_id: String,
     pub json: Value,
 }
+pub fn event_template(value: &Value, data: &Records) -> std::result::Result<(), String> {
+    if data.expressions {
+        crate::expression::template(value, crate::expression::Scope::Event, data)?
+    }
+    fn validate(v: &Value, expr: bool) -> bool {
+        match v {
+            Value::String(s) if s.contains("${") => {
+                s == "${event.key}"
+                    || s.strip_prefix("${record.")
+                        .and_then(|v| v.strip_suffix('}'))
+                        .is_some_and(name)
+            }
+            Value::Array(a) => a.iter().all(|v| validate(v, expr)),
+            Value::Object(o) if expr && o.contains_key("$expr") => true,
+            Value::Object(o) => o.values().all(|v| validate(v, expr)),
+            _ => true,
+        }
+    }
+    if !validate(value, data.expressions) {
+        return Err("invalid event publication reference".into());
+    }
+    Ok(())
+}
 impl Publication {
     pub fn validate_event(&self, data: &Records) -> std::result::Result<(), String> {
-        fn validate(v: &Value) -> bool {
-            match v {
-                Value::String(s) if s.contains("${") => {
-                    s == "${event.key}"
-                        || s.strip_prefix("${record.")
-                            .and_then(|v| v.strip_suffix('}'))
-                            .is_some_and(name)
-                }
-                Value::Array(a) => a.iter().all(validate),
-                Value::Object(o) => o.values().all(validate),
-                _ => true,
-            }
-        }
-        if !validate(&self.json) || !validate(&Value::String(self.correlation_id.clone())) {
-            return Err("invalid event publication reference".into());
-        }
+        event_template(&self.json, data)?;
+        event_template(&Value::String(self.correlation_id.clone()), data)?;
         self.validate(data)
     }
     pub fn validate(&self, data: &Records) -> std::result::Result<(), String> {
@@ -712,7 +721,7 @@ impl Publication {
                 .is_some_and(|b| b.exists(&self.exchange))
         {
             return Err(
-                "publish requires a declared schema 4 exchange and bounded key and correlation"
+                "publish requires a declared schema 4 or 5 exchange and bounded key and correlation"
                     .into(),
             );
         }

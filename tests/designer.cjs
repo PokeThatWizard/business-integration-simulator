@@ -58,8 +58,15 @@ module.exports = async function designer(browser, origin, binary) {
     await page.goto(origin + "/dashboard");
     await click(".designer-link");
     await page.waitForSelector("#templates button");
-    assert.equal(await page.locator("#templates button").count(), 9);
+    assert.equal(await page.locator("#templates button").count(), 10);
     if (process.env.BIS_DESIGN) await page.screenshot({path: process.env.BIS_DESIGN + "-start.png"});
+    await page.getByText("Data-driven reporting", { exact: true }).click();
+    await page.waitForSelector("#panel textarea");
+    const rules = JSON.parse(await save("#export"));
+    assert.equal(rules.schema_version, 5);
+    assert.deepEqual(rules.routes[0].rules[0].when.expr.ne[0].unique[0].find[1], ["external"]);
+    assert.equal(rules.workflow.events.validate.set.reason.$expr.if[2], "PARTY_COUNT_MISMATCH");
+    await click("#library");
     await page.getByText("Reporting with messaging", { exact: true }).click();
     await click("#workflow");
     await button("technical");

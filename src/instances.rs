@@ -489,7 +489,7 @@ impl Instance {
         }
         let result = workflow::apply(event, &job.key, &mut self.data);
         let (status, outcome) = match &result {
-            Ok(()) => (200, "applied"),
+            Ok(_) => (200, "applied"),
             Err(Failure(status, reason)) => (*status, *reason),
         };
         let origin = job.origin.or(Some(self.sequence + 1));
@@ -505,9 +505,10 @@ impl Instance {
             status,
             outcome,
         });
-        result?;
+        let data = result?;
         if let Some(target) = &event.webhook {
             let notice = Notice {
+                data,
                 origin,
                 generation: self.generation,
                 instance_id: self.id,
@@ -1140,6 +1141,7 @@ impl Instance {
                         Some(&serde_json::Value::String(
                             item.payload.correlation_id.clone(),
                         )),
+                        &mut Default::default(),
                     )
                 });
             if let Some(flow) = &mut self.data.flow {

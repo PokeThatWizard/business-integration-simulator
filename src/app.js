@@ -378,15 +378,35 @@ el("add-check").onclick = () => {
   const remove = node("button", "Remove");
   remove.onclick = () => { row.remove(); invalidate(); };
   row.append(remove);
+  const expr = node("label", "Expression (optional JSON)");
+  expr.style.gridColumn = "1 / -1";
+  const editor = document.createElement("input");
+  editor.name = "expr";
+  editor.placeholder = '{"lt":[{"get":["entry","status"]},400]}';
+  editor.oninput = () => {
+    editor.setCustomValidity("");
+    if (editor.value) {
+      try { parseExpression(editor.value); }
+      catch { editor.setCustomValidity("Enter a JSON expression or clear the field."); }
+    }
+  };
+  expr.append(editor);
+  row.append(expr);
   checks.append(row);
   invalidate();
 };
 
+function parseExpression(source) {
+  return JSON.parse(source, (key, value, context) =>
+    typeof value === "number" ? JSON.rawJSON(context.source) : value);
+}
 function plan() {
   const expectations = Array.from(checks.children, row => {
     const fields = {};
     for (const input of row.querySelectorAll("input")) {
-      if (input.value) fields[input.name] = input.type === "number" ? input.valueAsNumber : input.value;
+      if (!input.value) continue;
+      if (input.name === "expr") fields.expr = parseExpression(input.value);
+      else fields[input.name] = input.type === "number" ? input.valueAsNumber : input.value;
     }
     return fields;
   });

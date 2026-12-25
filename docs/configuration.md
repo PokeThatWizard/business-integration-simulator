@@ -1,6 +1,6 @@
 # Scenario configuration and HTTP behavior
 
-Choose [schema 1](#schema-1) for static, direct URLs, [schema 2](#schema-2) for isolated instances [schema 3](#schema-3) for workflows or [schema 4](messaging.md#schema-4) for messaging. Supply one UTF-8 YAML file with `bis --config <path>`. Restart to load edits. Schemas 2–4 accept an optional top-level `contract` containing a local [OpenAPI document](openapi.md). See the [complete reporting scenario](../examples/reporting.yaml) and [request examples](../README.md).
+Choose [schema 1](#schema-1) for static, direct URLs, [schema 2](#schema-2) for isolated instances, [schema 3](#schema-3) for workflows, [schema 4](messaging.md#schema-4) for messaging or [schema 5](business-rules.md) for business rules. Supply one UTF-8 YAML file with `bis --config <path>`. Restart to load edits. Schemas 2–5 accept an optional top-level `contract` containing a local [OpenAPI document](openapi.md). See the [complete reporting scenario](../examples/reporting.yaml) and [request examples](../README.md).
 
 Run `bis --config FILE --validate` for [offline configuration checks](operations.md#offline-commands). Supply the same contract, policy and other validation options as the server.
 

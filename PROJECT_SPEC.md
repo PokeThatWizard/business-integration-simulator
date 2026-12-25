@@ -1,7 +1,7 @@
 # Business Integration Simulator — Project Specification
 
 **Planning baseline:** 2026-12-19  
-**Status:** [v1.1.0](docs/releases/v1.1.0.md) adds [local AMQP messaging](docs/messaging.md) alongside HTTP. [v1.0.0](docs/releases/v1.0.0.md) defines [1.x compatibility](docs/compatibility.md) and adds [offline validation, verified backups, shutdown and diagnostics](docs/operations.md) to local and [shared workspaces](docs/shared.md). It supports local OpenAPI import and request validation alongside timed workflows, isolated instances and static responses. Later milestones remain planned.
+**Status:** [v1.2.0](docs/releases/v1.2.0.md) adds [data-driven business rules](docs/business-rules.md). [v1.1.0](docs/releases/v1.1.0.md) adds [local AMQP messaging](docs/messaging.md) alongside HTTP. [v1.0.0](docs/releases/v1.0.0.md) defines [1.x compatibility](docs/compatibility.md) and adds [offline validation, verified backups, shutdown and diagnostics](docs/operations.md) to local and [shared workspaces](docs/shared.md). It supports local OpenAPI import and request validation alongside timed workflows, isolated instances and static responses. Later milestones remain planned.
 
 **Project identity:** Independent Rust open-source simulator. ETRM is the initial reference domain, not a dependency of the engine.
 
@@ -34,7 +34,7 @@ The primary user may be a developer, QA engineer or business analyst. The first 
 | Protocols | REST and outbound webhooks today. An optional embedded AMQP 0-9-1 broker shares instance state. |
 | Behavior | Static and dynamic responses; request matching; conditions; state; data manipulation; scheduled and triggered actions. |
 | State | Generic, instance-local data and workflow state, with a repeatable initial state. |
-| Configuration | Declarative files and reusable templates. Structured expressions are planned for v1.2. Custom scripting is deferred. |
+| Configuration | Declarative files and reusable templates. Schema 5 supports structured expressions. Custom scripting is deferred. |
 | Instances | Multiple concurrent instances; distinct URL prefixes; dynamic lifecycle. |
 | Runtime control | Preconfigured behavior and management API controls can both influence an instance. |
 | Time | Scheduled events, request-count triggers, manual triggers, state conditions and simulated time. |
@@ -226,7 +226,7 @@ The [runnable reporting workflow](examples/reporting-workflow.yaml) replaces the
 
 ### Released milestones
 
-The current release is [v1.1.0](docs/releases/v1.1.0.md). The Cargo package is `business-integration-simulator` and the executable is `bis`. The [Docker build](README.md#docker) and [reporting workflow](README.md#try-a-reporting-workflow) are available today.
+The current release is [v1.2.0](docs/releases/v1.2.0.md). The Cargo package is `business-integration-simulator` and the executable is `bis`. The [Docker build](README.md#docker) and [reporting workflow](README.md#try-a-reporting-workflow) are available today.
 
 | Version | Deliverable | Acceptance criteria |
 |---|---|---|
@@ -241,14 +241,14 @@ The current release is [v1.1.0](docs/releases/v1.1.0.md). The Cargo package is `
 | v0.9 | Authentication, authorization, shared deployment and advanced webhooks | Shared deployments restrict management and instance access and enforce resource limits. A tester can simulate authentication flows independently of administrator access. Approved HTTPS destinations support bounded retries that respect reset and deletion. |
 | v1.0 | Stable public contracts, hardening, performance verification and release automation | Publish compatibility and migration guidance for configuration, CLI and management APIs. Verify the reporting workload against documented performance and resource budgets. Automate packaging, verification and authorized publication from the tested revision. |
 | v1.1 | Embedded AMQP 0-9-1 with progressive native client compatibility | [Submit through HTTP or AMQP](docs/messaging.md), consume correlated receipts through competing consumers or independent queues and recover unsettled work. |
+| v1.2 | [Data-driven business rules](docs/business-rules.md) | Compare equivalent results over HTTP and AMQP. Use exact decimal strings, conditional output and bounded ordered searches. Discard staged effects on evaluation failure. |
 
 ### Planned milestones
 
-The [v1.2 business rule scope](docs/v1.2-design.md#agreed-scope) is agreed for later implementation. Subsequent milestones may change as integration needs emerge. The [expanded roadmap](docs/roadmap.md) records reporting examples, trade-offs, candidate improvements and acceptance checks. Resolve the [open decisions](#9-decisions-still-open) as each milestone starts. The [engineering strategy](ENGINEERING_STRATEGY.md#8-progressive-rollout-and-release-checks) defines how to verify each increment.
+Subsequent milestones may change as integration needs emerge. The [expanded roadmap](docs/roadmap.md) records reporting examples, trade-offs, candidate improvements and acceptance checks. Resolve the [open decisions](#9-decisions-still-open) as each milestone starts. The [engineering strategy](ENGINEERING_STRATEGY.md#8-progressive-rollout-and-release-checks) defines how to verify each increment.
 
 | Target | Deliverable | Acceptance criteria |
 |---|---|---|
-| v1.2 | Data-driven business rules using structured YAML expressions, exact decimal arithmetic and bounded collection queries | Derive equivalent outcomes across HTTP and messaging. Replay calculations, transformations, conditional outputs and ordered searches. Discard staged business effects on evaluation failure. Defer textual syntax and custom scripting. |
 | v1.3 | Custom extensions and plugins | Run a versioned, operator-approved transformation. Reject missing or incompatible implementations before launch. |
 | v1.4 | Additional protocols | Exercise one new protocol against the same report state and clock as HTTP. Verify equivalent outcomes and protocol-specific errors. |
 | v1.5+ | Distributed deployment, conditional on measured need | Demonstrate exclusive instance ownership and recovery through a node failure without allowing stale writes or duplicate scheduled transitions. |
@@ -344,11 +344,10 @@ The [development tooling review](docs/contributing.md#development-tools) covers 
 
 | Target | Decisions to resolve |
 |---|---|
-| v1.2 | [Expression syntax and types, decimal precision and rounding, time semantics, query behavior and evaluation limits](docs/v1.2-design.md#decisions-before-implementation). |
 | v1.3 | Extension trust model, version compatibility and isolation boundary. |
 | v1.4 | First additional protocol and the minimum behavior a real client needs. |
 | v1.5+ | Evidence for multiple nodes, ownership, failure recovery and acceptable downtime or data loss. |
 
 ## 10. Next step
 
-Retain the [v1.1 acceptance cases](docs/v1.1-design.md#acceptance-checks) and earlier regressions. Review the [v1.2 expression design](docs/v1.2-design.md) before implementation.
+Retain the [v1.2 business rule cases](docs/v1.2-design.md#verification) and earlier regressions. Review the [extension proposal](docs/roadmap.md#v13-custom-extensions-and-plugins) against concrete gaps before implementing v1.3.

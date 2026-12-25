@@ -40,6 +40,60 @@ def take(ch, deliveries):
 
 
 class Messaging(unittest.TestCase):
+    def test_business_rules(self):
+        trade = json.loads(Path("../../examples/trade.json").read_text())
+        config = "../../examples/reporting-rules.yaml"
+        with simulator(BINARY, PASSWORD, False, config) as app:
+            for _ in range(2):
+                app.request(ADMIN, {})
+            with connect(app, 2) as client:
+                ch = client.channel()
+                ch.confirm_delivery()
+                for n, result in [(1, "REJECTED"), (2, "ACCEPTED")]:
+                    if n == 2:
+                        trade = dict(trade, trade_id="trade-43", parties=["A", "B"])
+                    for _ in range(2):
+                        ch.basic_publish("submissions", "submit", json.dumps(trade).encode(), mandatory=True)
+                        self.assertEqual(app.request("/instances/1/reports", trade), {"reference": str(n)})
+                    for delta in [5000, 10000]:
+                        for instance in [1, 2]:
+                            app.request(f"{ADMIN}/{instance}/controls", {"advance_ms": delta})
+                        row = app.request(f"/instances/1/reports/{n}")
+                        self.assertEqual(row, app.request(f"/instances/2/reports/{n}"))
+                        self.assertEqual(row["report"]["amount"], "0.3")
+                        self.assertEqual(row["report"]["technical"], "ACCEPTED")
+                        self.assertEqual(row["report"]["validation"], "PENDING" if delta == 5000 else result)
+                    self.assertEqual(row["correction_required"], n == 1)
+                    self.assertEqual(row["report"]["checked_ms"], 15000 * n)
+                self.assertEqual(len(app.request("/instances/2/reports")), 2)
+                self.assertEqual(len(app.request(ONE + "/messages")["copies"]), 8)
+                for instance in [1, 2]:
+                    for queue in ["reporting", "audit"]:
+                        with connect(app, instance) as consumer:
+                            c = consumer.channel()
+                            deliveries = consume(c, queue)
+                            first = take(c, deliveries)
+                            c.basic_ack(first[0].delivery_tag)
+                            method, props, body = take(c, deliveries)
+                            self.assertEqual(props.correlation_id, "TRADE-42")
+                            self.assertEqual(json.loads(body), dict(reference="1", stage="validation",
+                                result="REJECTED", reason="PARTY_COUNT_MISMATCH", amount="0.3"))
+                            if queue == "reporting":
+                                c.basic_ack(method.delivery_tag)
+                        if queue == "audit":
+                            with connect(app, instance) as retry:
+                                r = retry.channel()
+                                m, p, b = take(r, consume(r, queue))
+                                self.assertTrue(m.redelivered)
+                                self.assertEqual((props.message_id, body), (p.message_id, b))
+                                r.basic_ack(m.delivery_tag)
+                    events = [e for e in app.request(f"{ADMIN}/{instance}/interactions") if e["method"] == "EVENT"]
+                    self.assertEqual([e["outcome"] for e in events], ["applied"] * 4)
+                ch.basic_publish("submissions", "submit", b'{"trade_id":"trade-44","price":3,"quantity":"1"}')
+                copies = app.request(ADMIN + "/2/messages")["copies"]
+                self.assertTrue(any(x.get("reason") == "expression_type" for x in copies))
+                self.assertEqual(len(app.request("/instances/2/reports")), 2)
+
     def test_handlers_and_fanout(self):
         with simulator(BINARY, PASSWORD, False) as app:
             app.request(ADMIN, {})

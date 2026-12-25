@@ -78,6 +78,8 @@ struct RuleDef {
 #[serde(deny_unknown_fields)]
 struct When {
     #[serde(default, deserialize_with = "present")]
+    expr: Option<Value>,
+    #[serde(default, deserialize_with = "present")]
     path: Option<Fields>,
     #[serde(default, deserialize_with = "present")]
     record: Option<crate::workflow::RecordMatch>,
@@ -161,6 +163,16 @@ impl When {
         }) {
             return Err("invalid when.path name or value".into());
         }
+        if let Some(v) = &self.expr {
+            let data = seed
+                .filter(|s| s.expressions)
+                .ok_or("when.expr requires schema 5")?;
+            crate::expression::validate(
+                v,
+                crate::expression::Scope::Http(capture, None),
+                Some(data),
+            )?;
+        }
         if self.request_number.is_some() || self.record.is_some() {
             let seed = seed
                 .filter(|s| s.flow.is_some())
@@ -171,7 +183,8 @@ impl When {
             if let Some(record) = &self.record {
                 record.validate(seed, capture)?;
             }
-        } else if self.path.is_none()
+        } else if self.expr.is_none()
+            && self.path.is_none()
             && self.headers.is_none()
             && self.query.is_none()
             && self.json.is_none()
@@ -205,6 +218,7 @@ impl When {
             return Err("query requires at least one entry and nonempty names".into());
         }
         Ok(Conditions {
+            expr: self.expr,
             path: self.path.unwrap_or_default(),
             record: self.record,
             request_number: self.request_number,
@@ -405,28 +419,31 @@ pub fn load_with_contract(
     check_shape(
         &value,
         "scenario",
-        value["schema_version"] == 3 || value["schema_version"] == 4,
+        matches!(value["schema_version"].as_u64(), Some(3..=5)),
     )?;
     let file: File = serde_path_to_error::deserialize(value).map_err(|e| e.to_string())?;
-    if (file.schema_version == 4) != file.messaging.is_some() {
-        return Err("messaging is required exclusively for schema 4".into());
+    if file.schema_version != 5 && (file.schema_version == 4) != file.messaging.is_some() {
+        return Err("messaging requires schema 4 or 5 and is mandatory in schema 4".into());
     }
     if file.schema_version < 3 && file.workflow.is_some() {
         return Err("workflow requires schema 3".into());
     }
     let initial = match (file.schema_version, file.initial_data) {
         (1, None) => None,
-        (1, Some(_)) => return Err("initial_data requires schema_version 2 or 3".into()),
+        (1, Some(_)) => return Err("initial_data requires schema_version 2, 3, 4 or 5".into()),
         (2, Some(data)) => Some(Records::new(data)?),
         (2, None) => {
             return Err(
                 "schema_version 2 requires initial_data (use {} for no collections)".into(),
             );
         }
-        (3 | 4, Some(data)) => {
+        (3..=5, Some(data)) => {
             let mut records = Records::new(data)?;
+            records.expressions = file.schema_version == 5;
             records.flow = Some(crate::workflow::Flow::new(
-                file.workflow.ok_or(if file.schema_version == 4 {
+                file.workflow.ok_or(if file.schema_version == 5 {
+                    "schema 5 requires workflow"
+                } else if file.schema_version == 4 {
                     "schema 4 requires workflow"
                 } else {
                     "schema 3 requires workflow"
@@ -445,9 +462,10 @@ pub fn load_with_contract(
             }
             Some(records)
         }
+        (5, None) => return Err("schema 5 requires initial_data".into()),
         (4, None) => return Err("schema 4 requires initial_data".into()),
         (3, None) => return Err("schema 3 requires initial_data".into()),
-        _ => return Err("schema_version must be 1, 2, 3 or 4".into()),
+        _ => return Err("schema_version must be 1, 2, 3, 4 or 5".into()),
     };
     let source = match external {
         Some(text) => Some(parse(text).map_err(|e| format!("OpenAPI: {e}"))?),
@@ -460,7 +478,7 @@ pub fn load_with_contract(
         return Err("--strict requires an OpenAPI contract".into());
     }
     if source.is_some() && initial.is_none() {
-        return Err("OpenAPI requires managed schema 2 or 3 for interaction history".into());
+        return Err("OpenAPI requires managed schema 2, 3, 4 or 5 for interaction history".into());
     }
     let contract = source
         .as_ref()
