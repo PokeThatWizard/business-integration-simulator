@@ -1,0 +1,62 @@
+schema_version: 5
+name: reporting-references
+transforms: { decode: fixed_reference@1 }
+initial_data: { reports: {} }
+messaging:
+  exchanges:
+    submissions: { type: direct }
+    receipts: { type: fanout }
+  queues:
+    submit: {}
+    reporting: {}
+  bindings:
+    - { exchange: submissions, key: submit, queue: submit }
+    - { exchange: receipts, queue: reporting }
+  handlers:
+    - queue: submit
+      actions:
+        - generate_id: { as: id }
+        - schedule: { event: validate, key: "${vars.id}", after_ms: 5000 }
+        - derive: { as: decoded, expr: { transform: [decode, { get: [body, reference] }] } }
+        - store:
+            collection: reports
+            key: "${vars.id}"
+            value: { decoded: "${vars.decoded}", validation: PENDING }
+workflow:
+  clock: virtual
+  events:
+    validate:
+      collection: reports
+      set: { validation: { $expr: { if: [{ eq: [{ get: [record, decoded, country] }, BG] }, ACCEPTED, REJECTED] } } }
+      publish:
+        exchange: receipts
+        correlation_id: "${event.key}"
+        json: { id: "${event.key}", decoded: "${record.decoded}", result: "${record.validation}" }
+routes:
+  - method: POST
+    path: /reports
+    rules:
+      - name: submit
+        actions:
+          - generate_id: { as: id }
+          - schedule: { event: validate, key: "${vars.id}", after_ms: 5000 }
+          - derive: { as: decoded, expr: { transform: [decode, { get: [body, reference] }] } }
+          - store:
+              collection: reports
+              key: "${vars.id}"
+              value: { decoded: "${vars.decoded}", validation: PENDING }
+          - respond: { status: 201, json: { id: "${vars.id}", decoded: "${vars.decoded}" } }
+  - method: GET
+    path: /reports/{id}
+    rules:
+      - name: poll
+        actions:
+          - retrieve: { collection: reports, key: "${request.path.id}", as: report }
+          - respond: { status: 200, json: "${vars.report}" }
+  - method: GET
+    path: /reports
+    rules:
+      - name: batch
+        actions:
+          - list: { collection: reports, as: all }
+          - respond: { status: 200, json: "${vars.all}" }

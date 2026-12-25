@@ -16,6 +16,7 @@ const templates = [
 ];
 let draft, routeIndex = 0, ruleIndex = 0, section = "routes", eventName;
 let saved, persistent;
+let approved = [];
 let dirty = false, download, openapi = false;
 
 function tag(name, text = "", style = "") {
@@ -141,7 +142,7 @@ function save() {
   dirty = false;
   el("state").textContent = "Export requested";
   el("preview").close();
-  notice("Download requested. Run bis --config " + draft.name + ".json --port 8081 from the download directory.");
+  notice("From the download directory run " + el("command").textContent);
 }
 
 async function validate(exportNow) {
@@ -149,9 +150,11 @@ async function validate(exportNow) {
   download = result.document;
   notice(result.warnings.join("\n"));
   el("state").textContent = dirty ? "Validated · unsaved" : "Validated";
-  if (exportNow && !result.warnings.length) return save();
   el("source").textContent = formatted(parse(download));
-  el("command").textContent = "bis --config " + draft.name + ".json --port 8081" + (draft.schema_version > 1 ? " --dashboard" : "");
+  const ids = new Set(Object.values(JSON.parse(download).transforms ?? {}));
+  const flags = [...ids].sort().map(id => " --allow-transform " + id).join("");
+  el("command").textContent = "bis --config " + draft.name + ".json --port 8081" + flags + (draft.schema_version > 1 ? " --dashboard" : "");
+  if (exportNow && !result.warnings.length) return save();
   el("warnings").textContent = result.warnings.join("\n") || "No validation warnings.";
   el("preview").showModal();
 }
@@ -443,9 +446,10 @@ function render() {
   el("kind").textContent = "Schema " + draft.schema_version;
   el("add-route").disabled = draft.routes.length >= 128;
   el("data").hidden = draft.schema_version < 2;
+  el("transforms").hidden = draft.schema_version !== 5;
   el("workflow").hidden = draft.schema_version < 3;
   el("contract").hidden = !draft.contract;
-  for (const id of ["data", "workflow", "contract"]) {
+  for (const id of ["data", "workflow", "transforms", "contract"]) {
     if (section === id) el(id).setAttribute("aria-current", "true");
     else el(id).removeAttribute("aria-current");
   }
@@ -455,6 +459,17 @@ function render() {
     tag("p", "Map each collection name to an object of record keys and values. Each reset restores this data."),
     jsonField(draft, "initial_data", "Collections"));
   if (section === "workflow") workflowPanel(panel);
+  if (section === "transforms") {
+    panel.append(tag("h2", "Approved transformations"));
+    if (!approved.length) panel.append(tag("p", "None approved. List available contracts with bis --list-transforms and ask the operator to enable the required version."));
+    for (const { id, input, output } of approved) {
+      panel.append(tag("h3", id), tag("p", input.type + " · " + input.bytes + " ASCII bytes · " + input.pattern),
+        tag("code", JSON.stringify(output)));
+    }
+    if (approved.length) panel.append(tag("p", "Assign an alias, for example " + JSON.stringify({decode: approved[0].id})),
+      tag("code", '{"transform":["decode",{"get":["body","reference"]}]}'));
+    panel.append(jsonField(draft, "transforms", "Transformation aliases", true));
+  }
   if (section === "contract") panel.append(tag("h2", "Embedded contract"),
     tag("p", "The request contract and response rules are independent. Changing a rule leaves this snapshot intact."),
     button(draft.validate_responses ? "Disable response validation" : "Enable response validation",
@@ -462,17 +477,23 @@ function render() {
     jsonField(draft, "contract", "OpenAPI"));
 }
 
-for (const [key, type, title, description] of templates) {
+function addTemplate([key, type, title, description]) {
   const tile = button("", () => operation(async () => install(await api("templates/" + key))));
   tile.append(tag("span", type), tag("i", "↗"), tag("b", title), tag("small", description));
   el("templates").append(tile);
+  return tile;
 }
-for (const id of ["data", "workflow", "contract"]) {
+templates.forEach(addTemplate);
+const references = addTemplate(["references", "Transformations", "Decode a reference", "Parse a fixed-width reference and issue a validation receipt."]);
+references.hidden = true;
+for (const id of ["data", "workflow", "transforms", "contract"]) {
   el(id).onclick = () => { section = id; render(); };
 }
 const catalog = "/admin/v1/scenarios";
 async function listSaved() {
   const workspace = await api("/admin/v1/workspace");
+  approved = await api("transforms");
+  references.hidden = !approved.some(item => item.id === "fixed_reference@1");
   persistent = workspace.persistent;
   el("mode").textContent = persistent ? "SQLite workspace" : "In memory · cleared on server exit";
   const entries = await api(catalog);

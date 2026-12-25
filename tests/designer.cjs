@@ -58,7 +58,17 @@ module.exports = async function designer(browser, origin, binary) {
     await page.goto(origin + "/dashboard");
     await click(".designer-link");
     await page.waitForSelector("#templates button");
-    assert.equal(await page.locator("#templates button").count(), 10);
+    await page.getByText("Decode a reference", { exact: true }).click();
+    await click("#transforms");
+    assert.match(await page.innerText("#panel"), /fixed_reference@1/);
+    assert.doesNotMatch(await page.innerText("#panel"), /fixed_reference@2/);
+    await page.locator("#panel textarea").fill('{"decode":"fixed_reference@1","other":"fixed_reference@1"}');
+    await click("#validate");
+    await page.waitForSelector("#preview[open]");
+    assert.equal(await page.innerText("#command"), "bis --config reporting-references.json --port 8081 --allow-transform fixed_reference@1 --dashboard");
+    assert.equal(JSON.parse(await save("#download")).transforms.other, "fixed_reference@1");
+    await click("#library");
+    assert.equal(await page.locator("#templates button").count(), 11);
     if (process.env.BIS_DESIGN) await page.screenshot({path: process.env.BIS_DESIGN + "-start.png"});
     await page.getByText("Data-driven reporting", { exact: true }).click();
     await page.waitForSelector("#panel textarea");

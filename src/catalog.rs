@@ -19,6 +19,7 @@ pub(crate) struct Revision {
 
 #[derive(Default, Clone)]
 pub(crate) struct Policy {
+    pub transforms: crate::TransformPolicy,
     pub destinations: Option<Arc<crate::webhook::Destinations>>,
     pub strict: bool,
     pub webhooks: bool,
@@ -52,7 +53,7 @@ impl Policy {
     }
 
     pub fn compile(&self, document: &str) -> Result<Scenario, String> {
-        let scenario = crate::load_with_contract(document, None, self.strict)?;
+        let scenario = crate::config::load_approved(document, None, self.strict, &self.transforms)?;
         if !self.webhooks
             && scenario
                 .initial

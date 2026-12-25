@@ -1,6 +1,6 @@
 # Roadmap from v1.0 onward
 
-**Released through [v1.2.0](releases/v1.2.0.md).** The next milestone is v1.3. The [project specification](../PROJECT_SPEC.md#planned-milestones) defines the planned scope and the [engineering strategy](../ENGINEERING_STRATEGY.md#8-progressive-rollout-and-release-checks) defines how to verify it.
+**Released through [v1.3.0](releases/v1.3.0.md).** The next milestone is v1.4. The [project specification](../PROJECT_SPEC.md#planned-milestones) defines the planned scope and the [engineering strategy](../ENGINEERING_STRATEGY.md#8-progressive-rollout-and-release-checks) defines how to verify it.
 
 **Why this order?** We want an engineer or agent to turn a business case and an OpenAPI document into a simulation another tester can run independently. Built-in transformations cover reusable operations. Scripts add client-specific rules. Packaging brings the scenario, dependencies and tests together before we expand protocol support and add compiled plugins. Runtime choices, syntax and release dates remain open.
 
@@ -79,17 +79,17 @@ A transformation maps explicit inputs to a typed result. Start with [schema 5 ex
 
 ## v1.3 Extension architecture and built-in transformations
 
-**Next milestone.** Introduce typed contracts, a discoverable registry of operator-approved Rust transformations bundled with BIS, version resolution and integration with the expression evaluator. Show available transformations, argument types and versions in the designer. Document how to use them.
+**Implemented.** [Built-in transformations](transformations.md) add two fixed-reference versions and one date parser. Operators approve exact IDs. Authors inspect contracts in the designer and call local aliases from schema 5 expressions.
 
 **Reporting case.** Two scenarios parse the synthetic fixed-width reference `BG2026122500012345` into country `BG`, date `2026-12-25` and sequence `12345`. A third scenario adopts a newer conversion while the first two continue to use their pinned version.
 
 **Acceptance checks.** Reject missing or incompatible implementations before launch. Replay both versions after restart. Inject malformed output and failure after a staged write. Verify rollback and isolation across instances.
 
-**Decision before implementation.** Compare the conversion with a reusable template or expression. Select a small initial set of operations that fill demonstrated gaps. Candidates include identifier validation, fixed-width parsing, date and business-day calculations, financial conversions with configured rates, text and encoding conversions and collection aggregation. Define the version lifecycle and approval rules. Keep script and plugin execution for their own milestones.
+**Decision.** The [design](v1.3-design.md) keeps fixed-width parsing and calendar validation in Rust. Revisit identifier validation, business-day calculations, financial conversions with configured rates, encoding conversions and collection aggregation as concrete needs emerge.
 
 ## v1.4 Sandboxed user-authored scripting
 
-**Goal.** Let an integration engineer or an authoring agent add client-specific logic without recompiling BIS. Register external script files through the shared contract. Validate scripts and their typed interfaces before startup. Support standalone tests, source locations in diagnostics and script references in the designer.
+**Next milestone.** Let an integration engineer or an authoring agent add client-specific logic without recompiling BIS. Register external script files through the shared contract. Validate scripts and their typed interfaces before startup. Support standalone tests, source locations in diagnostics and script references in the designer.
 
 **Reporting case.** A client adds a fee schedule with exceptions for certain currencies and submission dates. Change the script and its fixtures while the same BIS executable continues to run the earlier version for existing instances.
 

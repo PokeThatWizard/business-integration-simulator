@@ -4,7 +4,7 @@ Choose [schema 1](#schema-1) for static, direct URLs, [schema 2](#schema-2) for 
 
 Run `bis --config FILE --validate` for [offline configuration checks](operations.md#offline-commands). Supply the same contract, policy and other validation options as the server.
 
-For trusted local inspection of schemas 2–4, add `--dashboard` to the launch command. See the [snapshot and visibility contract](management-api.md#dashboard-inspection). This option exposes record contents and requires no configuration file changes.
+For trusted local inspection of schemas 2–5, add `--dashboard` to the launch command. See the [snapshot and visibility contract](management-api.md#dashboard-inspection). This option exposes record contents and requires no configuration file changes.
 
 ```yaml
 schema_version: 1
@@ -27,6 +27,8 @@ routes:
 This rule requires all three conditions. A POST to `/check?client=001` with `X-Mode: strict` and body `{"items":[1,2]}` matches. A request missing the header gets the configured 422 fallback.
 
 The [scenario designer](designer.md) opens valid files in all three schemas and exports JSON that loads with the same command. Choose a schema when creating a draft. No new configuration keys are needed.
+
+Schema 5 also accepts an optional `transforms` mapping of 1–32 aliases to exact [built-in versions](transformations.md). Each version needs an operator approval. Earlier schemas reject this field.
 
 ## Schema 1
 

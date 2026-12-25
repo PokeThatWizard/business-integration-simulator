@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## [1.3.0](docs/releases/v1.3.0.md) — 2026-12-25
+
+- Added [versioned transformations](docs/transformations.md) to schema 5. Discover bundled contracts with `--list-transforms` and grant exact approvals with `--allow-transform`.
+- Added designer discovery, alias editing and export commands. Validate pinned versions on save, startup and recovery. Existing launch commands keep all transformations disabled.
+- Added [HTTP and AMQP reference parsing](examples/reporting-references.yaml), a [runnable comparison](examples/transforms.py), rollback and recovery tests and Docker configuration at `/etc/bis/references.yaml`.
 - Updated the [product roadmap](docs/roadmap.md) to prioritize built-in transformations, sandboxed scripts and portable projects before additional protocols and WebAssembly plugins. Distributed deployment remains conditional. v2.0 is a long-term compatibility proposal.
 
 ## [1.2.0](docs/releases/v1.2.0.md) — 2026-12-25

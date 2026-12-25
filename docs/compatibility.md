@@ -14,6 +14,10 @@ Version 1.0 establishes the following public contracts. During 1.x, minor releas
 
 Dashboard markup, CSS selectors, generated sample formatting, log text and benchmark timings are outside the compatibility promise. The [v1.0 acceptance cases](v1.0-design.md) and [upgrade fixture](../tests/fixtures/v0.9-workspace.sql) anchor these commitments.
 
+## Upgrade to v1.3
+
+No migration is required. Existing CLI and Rust entry points start with no approvals. Before adding [transformations](transformations.md) back up the original workspace. Supply the union of all required versions on restart, including older live instances and catalog revisions. A v1.2 executable cannot open scenarios or recover workspaces using the new field. Downgrade using the original copy.
+
 ## Upgrade to v1.2
 
 Existing scenarios keep their schema and launch commands. To use [business rules](business-rules.md) start a new schema 5 copy with initial data and a workflow. Messaging is optional. Review any literal `$expr` objects and whole-value references in event updates before opting in. Use decimal strings for prices and amounts. Existing catalog revisions and format 1 checkpoints need no conversion. Keep the original database and scenario files for downgrade. A previous executable cannot load a schema 5 scenario or workspace that requires it.

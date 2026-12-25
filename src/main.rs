@@ -1,6 +1,7 @@
 mod maintenance;
 use business_integration_simulator::{
-    MAX_BYTES, Workspace, WorkspaceOptions, import_openapi, update_openapi,
+    MAX_BYTES, TransformPolicy, Workspace, WorkspaceOptions, import_openapi,
+    update_openapi_with_transforms,
 };
 use clap::Parser;
 use std::{
@@ -14,10 +15,16 @@ use std::{
 #[derive(Parser)]
 #[command(name = "bis", version, about)]
 struct Args {
+    /// List bundled transformation contracts as JSON and exit.
+    #[arg(long, exclusive = true)]
+    list_transforms: bool,
+    /// Approve one exact built-in transformation for this workspace. Repeat for more.
+    #[arg(long, requires = "config", value_name = "NAME@VERSION")]
+    allow_transform: Vec<String>,
     /// Path to a schema 1, 2, 3, 4 or 5 YAML scenario
     #[arg(
         long,
-        required_unless_present_any = ["import_openapi","generate_key","init_shared"],
+        required_unless_present_any = ["import_openapi","generate_key","init_shared","list_transforms"],
         conflicts_with = "import_openapi"
     )]
     config: Option<PathBuf>,
@@ -101,6 +108,14 @@ fn read(file: &std::path::Path) -> Result<String, String> {
 }
 
 async fn run(args: Args) -> Result<(), String> {
+    if args.list_transforms {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&TransformPolicy::bundled()).map_err(|e| e.to_string())?
+        );
+        return Ok(());
+    }
+    let transforms = TransformPolicy::new(&args.allow_transform)?;
     if args.generate_key || args.init_shared.is_some() {
         let (key, hash) = business_integration_simulator::generate_key()?;
         if let Some(path) = args.init_shared {
@@ -121,7 +136,7 @@ async fn run(args: Args) -> Result<(), String> {
             import_openapi(&read(&input)?).map_err(|e| format!("{}: {e}", input.display()))?
         } else if let Some(input) = args.update_openapi {
             let file = args.config.ok_or("missing --config")?;
-            update_openapi(&read(&file)?, &read(&input)?)?
+            update_openapi_with_transforms(&read(&file)?, &read(&input)?, &transforms)?
         } else {
             return Err("--output requires --import-openapi or --update-openapi".into());
         };
@@ -144,17 +159,25 @@ async fn run(args: Args) -> Result<(), String> {
         catalog_webhooks: args.catalog_webhooks,
     };
     if let Some(target) = args.backup_to.or(args.restore_to) {
-        maintenance::copy_workspace(options, &target, &text, external.as_deref(), args.strict)?;
+        maintenance::copy_workspace(
+            options,
+            &target,
+            &text,
+            external.as_deref(),
+            args.strict,
+            transforms,
+        )?;
         println!("Verified workspace copy: {}", target.display());
         return Ok(());
     }
     if args.validate {
-        let warnings = Workspace::validate(
+        let warnings = Workspace::validate_with_transforms(
             &text,
             external.as_deref(),
             args.strict,
             options,
             args.metrics,
+            transforms,
         )
         .map_err(|e| format!("{path}: {e}"))?;
         for warning in warnings {
@@ -171,9 +194,15 @@ async fn run(args: Args) -> Result<(), String> {
     } else {
         None
     };
-    let workspace = Workspace::open(&text, external.as_deref(), args.strict, options)
-        .and_then(|workspace| workspace.with_diagnostics(args.metrics, args.json_logs))
-        .map_err(|e| format!("{path}: {e}"))?;
+    let workspace = Workspace::open_with_transforms(
+        &text,
+        external.as_deref(),
+        args.strict,
+        options,
+        transforms,
+    )
+    .and_then(|workspace| workspace.with_diagnostics(args.metrics, args.json_logs))
+    .map_err(|e| format!("{path}: {e}"))?;
     for warning in workspace.warnings() {
         eprintln!("{path}: warning: {warning}");
     }

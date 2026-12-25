@@ -48,6 +48,7 @@ pub(super) fn copy_workspace(
     text: &str,
     external: Option<&str>,
     strict: bool,
+    transforms: business_integration_simulator::TransformPolicy,
 ) -> Result<(), String> {
     let source = options.database.take().ok_or("missing --database source")?;
     if !source.is_file() {
@@ -76,7 +77,9 @@ pub(super) fn copy_workspace(
     options.database = Some(stage.to_path_buf());
     // Reuse every startup check, including access mode and pinned revisions.
     // No router is started and no timers run.
-    drop(Workspace::open(text, external, strict, options)?);
+    drop(Workspace::open_with_transforms(
+        text, external, strict, options, transforms,
+    )?);
     stage
         .persist_noclobber(target)
         .map_err(|e| format!("cannot publish workspace copy: {e}"))?;

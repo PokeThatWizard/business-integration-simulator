@@ -1,5 +1,5 @@
 //! Stateless document operations. Drafts never enter the instance registry.
-use crate::{MAX_BYTES, config, import_openapi, load};
+use crate::{MAX_BYTES, config, import_openapi};
 use serde::Serialize;
 
 #[derive(Serialize)]
@@ -14,6 +14,7 @@ pub(crate) fn template(name: &str) -> Option<&'static str> {
         "static" => include_str!("../examples/reporting.yaml"),
         "stateful" => include_str!("../examples/reporting-stateful.yaml"),
         "async" => include_str!("../examples/async.yaml"),
+        "references" => include_str!("../examples/reporting-references.yaml"),
         "rules" => include_str!("../examples/reporting-rules.yaml"),
         "messaging" => include_str!("../examples/reporting-messaging.yaml"),
         "reporting" => include_str!("../examples/reporting-workflow.yaml"),
@@ -25,7 +26,11 @@ pub(crate) fn template(name: &str) -> Option<&'static str> {
     })
 }
 
-pub(crate) fn prepare(text: &str, openapi: bool) -> Result<Document, String> {
+pub(crate) fn prepare(
+    text: &str,
+    openapi: bool,
+    transforms: &crate::TransformPolicy,
+) -> Result<Document, String> {
     let imported;
     let source = if openapi {
         imported = import_openapi(text)?;
@@ -43,7 +48,7 @@ pub(crate) fn prepare(text: &str, openapi: bool) -> Result<Document, String> {
     if config::parse(&document)? != value {
         return Err("JSON export would change scenario values".into());
     }
-    let scenario = load(&document)?;
+    let scenario = config::load_approved(&document, None, false, transforms)?;
     Ok(Document {
         document,
         warnings: scenario.warnings,
