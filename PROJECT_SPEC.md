@@ -31,10 +31,10 @@ The primary user may be a developer, QA engineer or business analyst. The first 
 
 | Area | Agreed direction |
 |---|---|
-| Protocols | REST and outbound webhooks first; message queues and other protocols later. |
+| Protocols | REST and outbound webhooks today. Plan an optional embedded AMQP 0-9-1 broker for v1.1. |
 | Behavior | Static and dynamic responses; request matching; conditions; state; data manipulation; scheduled and triggered actions. |
 | State | Generic, instance-local data and workflow state, with a repeatable initial state. |
-| Configuration | Declarative files initially; reusable templates; scripts as an eventual escape hatch. |
+| Configuration | Declarative files and reusable templates. Structured expressions are planned for v1.2. Custom scripting is deferred. |
 | Instances | Multiple concurrent instances; distinct URL prefixes; dynamic lifecycle. |
 | Runtime control | Preconfigured behavior and management API controls can both influence an instance. |
 | Time | Scheduled events, request-count triggers, manual triggers, state conditions and simulated time. |
@@ -243,12 +243,12 @@ The current release is [v1.0.0](docs/releases/v1.0.0.md). The Cargo package is `
 
 ### Planned milestones
 
-v1.1 is the next proposed milestone. The numbers indicate a proposed order and may change as integration needs emerge. The [expanded roadmap](docs/roadmap.md) records the reporting examples, trade-offs, candidate improvements and acceptance checks. Confirm scope and resolve the [open decisions](#9-decisions-still-open) when each milestone starts. The [engineering strategy](ENGINEERING_STRATEGY.md#8-progressive-rollout-and-release-checks) defines how to verify each increment.
+Work on the [v1.1 messaging policies](docs/v1.1-design.md#agreed-policies) has started with an [isolated native client proof](experiments/amqp/README.md). The [v1.2 business rule scope](docs/v1.2-design.md#agreed-scope) is agreed for later implementation. Subsequent milestones may change as integration needs emerge. The [expanded roadmap](docs/roadmap.md) records reporting examples, trade-offs, candidate improvements and acceptance checks. Resolve the [open decisions](#9-decisions-still-open) as each milestone starts. The [engineering strategy](ENGINEERING_STRATEGY.md#8-progressive-rollout-and-release-checks) defines how to verify each increment.
 
 | Target | Deliverable | Acceptance criteria |
 |---|---|---|
-| v1.1 | Asynchronous messaging | Submit a report, consume correlated receipts and replay a lost acknowledgement without leaking work across instances or resets. |
-| v1.2 | Expressions and bounded scripting | Derive a validation outcome from submitted data. Replay the decision and roll back cleanly on an evaluation error or exhausted budget. |
+| v1.1 | Embedded AMQP 0-9-1 with progressive native client compatibility | Submit by HTTP or message, consume correlated receipts through competing consumers or independent queues and replay a lost acknowledgement in isolation. Support client declarations, tester controls and optional SQLite recovery. |
+| v1.2 | Data-driven business rules using structured YAML expressions, exact decimal arithmetic and bounded collection queries | Derive equivalent outcomes across HTTP and messaging. Replay calculations, transformations, conditional outputs and ordered searches. Discard staged business effects on evaluation failure. Defer textual syntax and custom scripting. |
 | v1.3 | Custom extensions and plugins | Run a versioned, operator-approved transformation. Reject missing or incompatible implementations before launch. |
 | v1.4 | Additional protocols | Exercise one new protocol against the same report state and clock as HTTP. Verify equivalent outcomes and protocol-specific errors. |
 | v1.5+ | Distributed deployment, conditional on measured need | Demonstrate exclusive instance ownership and recovery through a node failure without allowing stale writes or duplicate scheduled transitions. |
@@ -344,12 +344,12 @@ The [development tooling review](docs/contributing.md#development-tools) covers 
 
 | Target | Decisions to resolve |
 |---|---|
-| v1.1 | First messaging protocol, delivery guarantees, acknowledgement and duplicate handling. |
-| v1.2 | Gaps in declarative rules, expression types, evaluation limits and whether scripts are needed. |
+| v1.1 | [Codec, tested protocol coverage, schema syntax, resource limits and evidence retention](docs/v1.1-design.md#remaining-engineering-decisions). |
+| v1.2 | [Expression syntax and types, decimal precision and rounding, time semantics, query behavior and evaluation limits](docs/v1.2-design.md#decisions-before-implementation). |
 | v1.3 | Extension trust model, version compatibility and isolation boundary. |
 | v1.4 | First additional protocol and the minimum behavior a real client needs. |
 | v1.5+ | Evidence for multiple nodes, ownership, failure recovery and acceptable downtime or data loss. |
 
 ## 10. Next step
 
-Retain the [v1.0 acceptance cases](docs/v1.0-design.md#acceptance-checks) as regressions. Confirm a messaging client and delivery semantics before implementing v1.1.
+Retain the [v1.0 acceptance cases](docs/v1.0-design.md#acceptance-checks) and [native client traces](experiments/amqp/README.md#observations) as regressions. Build the [stage 2 queue model](docs/v1.1-design.md#acceptance-checks) with deterministic routing, per-copy settlement and bounded replay before integrating the reporting workflow.

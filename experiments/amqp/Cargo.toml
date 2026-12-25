@@ -1,0 +1,13 @@
+[package]
+name = "bis-amqp-proof"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+amq-protocol = { version = "=10.9.0", default-features = false }
+rusqlite = { version = "0.44", features = ["bundled"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "time"] }
+
+[lints.rust]
+unsafe_code = "forbid"

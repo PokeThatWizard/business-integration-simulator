@@ -298,6 +298,8 @@ curl -i -H "X-Test-Case: outage" "http://127.0.0.1:8080/reports/R-001?outcome=ac
 
 - [Configuration and HTTP behavior](docs/configuration.md)
 - [Architecture decisions](docs/architecture.md) and [v1.0 acceptance plan](docs/v1.0-design.md)
+- [v1.1 messaging design](docs/v1.1-design.md) and [standalone AMQP experiment](experiments/amqp/README.md) (in development)
+- [v1.2 business rules](docs/v1.2-design.md) (planned after messaging)
 - [Product specification](PROJECT_SPEC.md), [product roadmap](docs/roadmap.md) and [engineering strategy](ENGINEERING_STRATEGY.md)
 - [BIS Agent Skills](https://github.com/PokeThatWizard/bis-agent-skills) owns the [independent AI roadmap](https://github.com/PokeThatWizard/bis-agent-skills/blob/main/docs/roadmap.md). The [original studies and replay materials](docs/ai-roadmap.md#historical-studies-in-bis) remain in this project. MCP and Code Mode remain proposals.
 - [Contribution and release workflow](docs/contributing.md) and [Rust Engineer instructions](AGENTS.md)

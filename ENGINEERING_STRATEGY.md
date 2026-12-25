@@ -69,6 +69,7 @@ Introduce controlled dependencies as they become relevant:
 | Time | System clock or configured simulation clock | Manually advanced clock with a known starting point |
 | Generated identifiers and randomness | Defined runtime generation | Explicitly controlled sequence or seeded generator |
 | HTTP and webhooks | Actual requests and outbound delivery | Controlled input events and recorded or simulated delivery results |
+| Messaging (planned) | AMQP connections, channels and deliveries | Ordered publish, credit, acknowledgement, disconnect, clock and recovery inputs with recorded effects |
 | Scheduling | Runtime execution of due actions | Defined event order, including ties at the same timestamp |
 | Storage | Instance-owned runtime storage | Known starting contents and inspectable resulting state |
 
@@ -178,8 +179,8 @@ The [release plan](PROJECT_SPEC.md#7-incremental-release-plan) defines product s
 | v0.8 | Generate overlapping path matches and verify precedence. [Replay faults over real sockets](tests/support/resilience.rs) and check commit order independently of delivery time. Exercise [delay capacity](src/http.rs), restart, incomplete history and [browser verification](tests/workspace.cjs). Check response validation and both passing and failing interaction assertions, including missing or duplicate polls. |
 | v0.9 | [Test allowed and denied operations](tests/support/shared.rs) across users and instances. Keep mock authentication separate from management access. Exercise concurrent limits, [packaged sign-in and exports](tests/shared.cjs), TLS restrictions, exhaustion, redelivery and cancellation on reset or deletion. |
 | v1.0 | Replay [compatibility and offline operations](tests/support/stable.rs) against a v0.9 checkpoint. Check SIGTERM during an admitted request. Run the [reporting budgets](docs/performance.md) on comparable hardware. Rehearse the [publication gate](scripts/test_release.py) with failed checks, a changed revision and missing approval. Each must block publication. |
-| v1.1 | Replay delivery, lost acknowledgements and redelivery with a controlled transport. Check isolation, queue limits and reset during delivery. Exercise the selected protocol with a real client. |
-| v1.2 | Repeat evaluations on identical inputs. Test missing values, numeric limits and exhaustion of the operation budget. Compare all staged state before and after a failed action. |
+| v1.1 | Replay the [messaging policies](docs/v1.1-design.md#agreed-policies) and [acceptance cases](docs/v1.1-design.md#acceptance-checks) with controlled inputs. Check per-queue settlement, commit failure, isolation, recovery and reset. Compare Pika and then RabbitMQ.Client for .NET against BIS and a pinned RabbitMQ reference for the declared subset. Keep this comparison independent of routine offline tests. |
+| v1.2 | Replay the [business rule cases](docs/v1.2-design.md#verification) across HTTP and AMQP. Check exact decimals, missing and null values, query order and resource limits against independent expectations. Verify that configured rejections commit and failed evaluations discard staged records, IDs, jobs and outgoing copies. |
 | v1.3 | Pin the extension version in each replay fixture. Reject incompatible versions and unsupported capabilities. Inject failure after a staged write and verify rollback. |
 | v1.4 | Run the same normalized events through HTTP and the proposed adapter. Compare state, ordering and failures. Test ambiguous mappings, malformed frames and size limits at the adapter boundary. |
 | v1.5+ | If justified, model ownership changes with controlled delays, partitions and restarts. Replay against multiple processes and verify that stale owners cannot commit or start new effects. |
