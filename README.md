@@ -318,6 +318,7 @@ curl -i -H "X-Test-Case: outage" "http://127.0.0.1:8080/reports/R-001?outcome=ac
 - [Messaging guide](docs/messaging.md) and [v1.1 design](docs/v1.1-design.md)
 - [v1.2 business rules](docs/v1.2-design.md) (planned after messaging)
 - [Product specification](PROJECT_SPEC.md), [product roadmap](docs/roadmap.md) and [engineering strategy](ENGINEERING_STRATEGY.md)
+- [Planned transformations](docs/roadmap.md#shared-transformation-contract) start with built-in Rust operations in v1.3, followed by sandboxed scripts in v1.4 and portable projects in v1.5.
 - [BIS Agent Skills](https://github.com/PokeThatWizard/bis-agent-skills) owns the [independent AI roadmap](https://github.com/PokeThatWizard/bis-agent-skills/blob/main/docs/roadmap.md). The [original studies and replay materials](docs/ai-roadmap.md#historical-studies-in-bis) remain in this project. MCP and Code Mode remain proposals.
 - [Contribution and release workflow](docs/contributing.md) and [Rust Engineer instructions](AGENTS.md)
 - [Changelog](CHANGELOG.md) and [v1.2.0 release notes](docs/releases/v1.2.0.md)
