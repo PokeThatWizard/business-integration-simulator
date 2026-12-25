@@ -2,7 +2,7 @@
 
 ## Embedded AMQP
 
-The [registry](../src/transforms.rs) resolves each approved schema 5 alias to an immutable built-in when loading a scenario. Each call sees one value and returns a checked value or an error. The evaluator owns the budget and the existing action transaction owns effects. Instance clones share immutable bindings. Recovery rebinds the pinned definition under current operator approvals. See the [decision and alternatives](v1.3-design.md).
+The [registry](../src/transforms.rs) resolves each approved schema 5 alias to an immutable built-in or [compiled script](../src/script.rs) when loading a scenario. Each call sees one value and returns a checked value or an error. The evaluator owns the budget and the existing action transaction owns effects. Instance clones share immutable bindings. Recovery rebinds the pinned definition under current operator approvals. See the [built-in design](v1.3-design.md) and [runtime comparison](v1.4-design.md). The script compiler checks both branches and emits only a closed subset of evaluator operations. A call has a fresh set of scalar variables and no state handle.
 
 [Schema 5](business-rules.md) uses a [pure evaluator](../src/expression.rs) with trigger-specific inputs and a budget shared by the attempted predicates and the selected program. The [fixed-point decimal type](../src/decimal.rs) checks range and exactness without floating point. Searches traverse the staged instance's ordered records. Events compute updates from a single snapshot, prepare receipts and webhook data from the resulting record and commit only after successful rendering. Read-only assertions see a redacted interaction. See [the design decisions](v1.2-design.md#decisions-before-implementation).
 

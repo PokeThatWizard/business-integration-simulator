@@ -12,6 +12,8 @@ LABEL org.opencontainers.image.source="https://github.com/PokeThatWizard/busines
 COPY --from=build /build/target/release/bis /usr/local/bin/bis
 COPY --from=build /build/reporting.openapi.yaml /etc/bis/reporting.openapi.yaml
 COPY --from=build /build/imported.json /etc/bis/imported.json
+COPY examples/reporting-fees.yaml /etc/bis/fees.yaml
+COPY examples/fees-v1.bis examples/fees-v2.bis examples/fees-v1.yaml examples/fees-v2.yaml /etc/bis/
 COPY examples/reporting-references.yaml /etc/bis/references.yaml
 COPY examples/reporting-rules.yaml /etc/bis/rules.yaml
 COPY examples/reporting-messaging.yaml /etc/bis/messaging.yaml

@@ -17,8 +17,8 @@ For an interactive run use the [reporting example](../examples/reporting-referen
 With Docker, use the bundled file. Override the image's server entry point for the standalone listing command.
 
 ```sh
-docker run --rm --entrypoint bis ghcr.io/pokethatwizard/business-integration-simulator:1.3.0 --list-transforms
-docker run --rm --init --read-only -p 127.0.0.1:8080:8080 ghcr.io/pokethatwizard/business-integration-simulator:1.3.0 --config /etc/bis/references.yaml --allow-transform fixed_reference@1 --dashboard
+docker run --rm --entrypoint bis ghcr.io/pokethatwizard/business-integration-simulator:1.4.0 --list-transforms
+docker run --rm --init --read-only -p 127.0.0.1:8080:8080 ghcr.io/pokethatwizard/business-integration-simulator:1.4.0 --config /etc/bis/references.yaml --allow-transform fixed_reference@1 --dashboard
 ```
 
 1. Create an instance at [the dashboard](http://127.0.0.1:8080/dashboard) or POST `{}` to `/admin/v1/instances`. These paths assume the first instance in a fresh workspace.
@@ -68,4 +68,4 @@ Calls share [expression budgets](business-rules.md#searches-and-failure-boundari
 
 An ID pins a contract and its behavior. Changes to accepted formats or result semantics require a new version. Keep old versions available under the [1.x compatibility policy](compatibility.md). To migrate a catalog scenario, approve both versions, save a new revision and test it in a new instance. Existing instances retain their original definitions, including through reset and SQLite recovery. Keep approvals for the startup scenario, saved definitions and live instances on restart and when verifying backups. Approval is never granted by a checkpoint. Missing approval blocks recovery before serving. Offline `--validate` checks the supplied scenario without opening SQLite.
 
-See the [acceptance plan](v1.3-design.md), [HTTP checks](../tests/support/transforms.rs) and [native client checks](../experiments/amqp/lifecycle.py). User scripts and WebAssembly remain on the [roadmap](roadmap.md).
+See the [acceptance plan](v1.3-design.md), [HTTP checks](../tests/support/transforms.rs) and [native client checks](../experiments/amqp/lifecycle.py). [User scripts](scripting.md) share the alias mechanism and require separate file registration. WebAssembly remains on the [roadmap](roadmap.md).

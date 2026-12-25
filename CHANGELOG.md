@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## [1.4.0](docs/releases/v1.4.0.md) — 2026-12-25
+
+- Fixed a shared dashboard startup race that could disable the simulator key field before sign-in.
+- Added [typed scripts](docs/scripting.md) as schema 5 transformations with explicit file registration, source pins, exact decimals and bounded execution.
+- Added `--check-script` and `--fixtures` for standalone checks. The designer shows approved contracts and suggests portable script filenames when exporting.
+- Added [two fee schedules](examples/fees.py), [a reporting scenario](examples/reporting-fees.yaml), HTTP and AMQP parity checks, rollback, SQLite restart and Docker coverage.
+
 ## [1.3.0](docs/releases/v1.3.0.md) — 2026-12-25
 
 - Added [versioned transformations](docs/transformations.md) to schema 5. Discover bundled contracts with `--list-transforms` and grant exact approvals with `--allow-transform`.

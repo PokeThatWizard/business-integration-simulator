@@ -5,6 +5,7 @@ header strong { margin-right: auto; margin-left: 12px; padding-left: 22px; borde
 header button:not(.primary) { background: #282f4c; border-color: #494f69; color: white }
 header button:hover { border-color: #a99dfb }
 main { max-width: 1330px }
+#panel code { display: block; overflow-wrap: anywhere; margin-bottom: 8px }
 #home { max-width: 1020px; margin: 0 auto }
 .intro { margin: 7vh 0 26px }
 .intro h1 { margin: 6px 0; font-size: clamp(29px,4vw,40px) }

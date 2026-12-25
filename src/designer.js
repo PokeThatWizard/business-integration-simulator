@@ -142,7 +142,7 @@ function save() {
   dirty = false;
   el("state").textContent = "Export requested";
   el("preview").close();
-  notice("From the download directory run " + el("command").textContent);
+  notice((el("command").textContent.includes(" --script ") ? "Copy the approved scripts separately using the filenames below. " : "") + "From the download directory run " + el("command").textContent);
 }
 
 async function validate(exportNow) {
@@ -152,10 +152,11 @@ async function validate(exportNow) {
   el("state").textContent = dirty ? "Validated · unsaved" : "Validated";
   el("source").textContent = formatted(parse(download));
   const ids = new Set(Object.values(JSON.parse(download).transforms ?? {}));
-  const flags = [...ids].sort().map(id => " --allow-transform " + id).join("");
+  const flags = [...ids].sort().map(id => id.includes(":")
+    ? " --script " + scriptFile(id) : " --allow-transform " + id).join("");
   el("command").textContent = "bis --config " + draft.name + ".json --port 8081" + flags + (draft.schema_version > 1 ? " --dashboard" : "");
   if (exportNow && !result.warnings.length) return save();
-  el("warnings").textContent = result.warnings.join("\n") || "No validation warnings.";
+  el("warnings").textContent = [...result.warnings, ...(flags.includes(" --script ") ? ["Copy each approved script separately with the filename shown in the command."] : [])].join("\n") || "No validation warnings.";
   el("preview").showModal();
 }
 
@@ -440,6 +441,11 @@ function workflowPanel(panel) {
     tag("p", "Webhooks run only when the exported scenario is started and an event succeeds. Use a trusted loopback receiver.", "note"));
 }
 
+// The operator's file paths stay private. Use a portable filename for the launch example.
+function scriptFile(id) {
+  return id.split(":")[0].replace("@", "-v") + ".bis";
+}
+
 function render() {
   const panel = el("panel");
   panel.replaceChildren();
@@ -462,11 +468,20 @@ function render() {
   if (section === "transforms") {
     panel.append(tag("h2", "Approved transformations"));
     if (!approved.length) panel.append(tag("p", "None approved. List available contracts with bis --list-transforms and ask the operator to enable the required version."));
-    for (const { id, input, output } of approved) {
+    for (const { id, kind, input, output } of approved) {
+      if (kind === "script") {
+        panel.append(tag("h3", "Script · " + scriptFile(id)), tag("code", id),
+          tag("p", "Pass exactly these input fields"), tag("code", JSON.stringify(input.fields)),
+          tag("p", "Returned fields"), tag("code", JSON.stringify(output)),
+          tag("p", "Example alias"), tag("code", JSON.stringify({rule: id})),
+          tag("code", '{"transform":["rule",{"get":["body"]}]}'));
+        continue;
+      }
       panel.append(tag("h3", id), tag("p", input.type + " · " + input.bytes + " ASCII bytes · " + input.pattern),
         tag("code", JSON.stringify(output)));
     }
-    if (approved.length) panel.append(tag("p", "Assign an alias, for example " + JSON.stringify({decode: approved[0].id})),
+    const builtin = approved.find(item => item.kind !== "script");
+    if (builtin) panel.append(tag("p", "Assign an alias, for example " + JSON.stringify({decode: builtin.id})),
       tag("code", '{"transform":["decode",{"get":["body","reference"]}]}'));
     panel.append(jsonField(draft, "transforms", "Transformation aliases", true));
   }

@@ -70,7 +70,7 @@ async function verify(browser, origin) {
 
 async function main() {
   const binary = process.argv[2] || (process.platform === "win32" ? "bis.exe" : "bis");
-  const server = spawn(resolve(binary), ["--port", "0", "--dashboard", "--allow-transform", "fixed_reference@1", "--config",
+  const server = spawn(resolve(binary), ["--port", "0", "--dashboard", "--allow-transform", "fixed_reference@1", "--script", "examples/fees-v1.bis", "--config",
     "examples/reporting-workflow.yaml", "--openapi", "examples/reporting.openapi.yaml"],
     { stdio: ["ignore", "pipe", "inherit"] });
   let browser;

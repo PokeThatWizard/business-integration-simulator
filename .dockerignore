@@ -19,6 +19,11 @@ examples/**
 !examples/reporting-messaging.yaml
 !examples/reporting-rules.yaml
 !examples/reporting-references.yaml
+!examples/reporting-fees.yaml
+!examples/fees-v1.bis
+!examples/fees-v2.bis
+!examples/fees-v1.yaml
+!examples/fees-v2.yaml
 !examples/reporting.openapi.yaml
 !examples/async.yaml
 !examples/outage.yaml

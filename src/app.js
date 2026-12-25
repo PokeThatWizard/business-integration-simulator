@@ -253,12 +253,18 @@ async function refresh(id) {
   el("detail").hidden = !current;
 }
 
+function disableDashboard(disabled) {
+  // The separate sign-in dialog must remain usable while refresh awaits login.
+  document.querySelectorAll(":is(aside, main) :is(button, input, select)")
+    .forEach(item => item.disabled = disabled);
+}
+
 // A failed write may have reached the server. Never retry mutations automatically.
 async function run(action) {
   if (busy) return;
   busy = true;
   message("");
-  document.querySelectorAll("button, input, select").forEach(item => item.disabled = true);
+  disableDashboard(true);
   try {
     await refresh(await action());
   } catch (error) {
@@ -268,7 +274,7 @@ async function run(action) {
     message(error.message + ". Refresh to check the current state.", true);
   } finally {
     busy = false;
-    document.querySelectorAll("button, input, select").forEach(item => item.disabled = false);
+    disableDashboard(false);
   }
 }
 
@@ -430,7 +436,7 @@ el("verify").onclick = async () => {
   const result = el("result");
   const id = current.summary.id;
   const body = plan();
-  document.querySelectorAll("button, input, select").forEach(item => item.disabled = true);
+  disableDashboard(true);
   try {
     const report = await request("/" + id + "/verify", "POST", body);
     result.classList.toggle("bad", !report.passed);
@@ -445,7 +451,7 @@ el("verify").onclick = async () => {
       "History is incomplete or the cursor is ahead. Refresh and choose a retained starting point." : error.message;
   } finally {
     busy = false;
-    document.querySelectorAll("button, input, select").forEach(item => item.disabled = false);
+    disableDashboard(false);
   }
 };
 run(() => Number(new URLSearchParams(location.search).get("instance")) || null);

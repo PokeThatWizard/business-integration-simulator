@@ -163,6 +163,16 @@ fn image_contract() {
         ],
     );
     super::transforms::check(references.address());
+    let fees = Container::run(
+        None,
+        &[
+            "--config",
+            "/etc/bis/fees.yaml",
+            "--script",
+            "/etc/bis/fees-v1.bis",
+        ],
+    );
+    super::scripts::check(fees.address());
 
     let dashboard = Container::run(
         None,

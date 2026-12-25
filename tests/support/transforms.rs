@@ -13,7 +13,7 @@ const V2: &str = "fixed_reference@2";
 const BASE: &str = "examples/reporting-stateful.yaml";
 const PUT: &str = "PUT /admin/v1/scenarios/reporting-references";
 
-fn options() -> WorkspaceOptions {
+pub(super) fn options() -> WorkspaceOptions {
     WorkspaceOptions {
         shared: None,
         database: None,

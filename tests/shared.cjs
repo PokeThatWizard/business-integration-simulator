@@ -22,13 +22,23 @@ module.exports = async function shared(browser, binary) {
   try {
     const [line] = await once(child.stdout, "data", { signal: AbortSignal.timeout(10000) });
     const origin = line.toString().trim().replace("Listening on ", "");
+    // Force the fast-session response order. The sign-in dialog may exist before
+    // app.js disables dashboard controls while awaiting session readiness.
+    await page.route("**/dashboard/app.js", async route => {
+      await page.waitForSelector("#simulator-key", { state: "attached" });
+      await route.continue();
+    });
     await page.goto(origin + "/dashboard");
+    assert.equal(await page.isEnabled("#simulator-key"), true);
+    assert.equal(await page.isEnabled("#refresh"), false);
     async function login(key) {
+      await page.waitForSelector("#simulator-key:enabled");
       await page.fill("#simulator-key", key);
       await page.press("#simulator-key", "Enter");
       await page.waitForSelector("#refresh:enabled");
     }
     await login(admin);
+    await page.unroute("**/dashboard/app.js");
     await page.click("#start");
     await page.fill("#readers", "inspector");
     await page.click("#share");

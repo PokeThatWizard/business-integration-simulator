@@ -28,7 +28,7 @@ This rule requires all three conditions. A POST to `/check?client=001` with `X-M
 
 The [scenario designer](designer.md) opens valid files in all three schemas and exports JSON that loads with the same command. Choose a schema when creating a draft. No new configuration keys are needed.
 
-Schema 5 also accepts an optional `transforms` mapping of 1–32 aliases to exact [built-in versions](transformations.md). Each version needs an operator approval. Earlier schemas reject this field.
+Schema 5 also accepts an optional `transforms` mapping of 1–32 aliases to exact [built-in versions](transformations.md) or [script pins](scripting.md). Each version needs an operator approval. Earlier schemas reject this field.
 
 ## Schema 1
 

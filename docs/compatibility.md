@@ -14,6 +14,10 @@ Version 1.0 establishes the following public contracts. During 1.x, minor releas
 
 Dashboard markup, CSS selectors, generated sample formatting, log text and benchmark timings are outside the compatibility promise. The [v1.0 acceptance cases](v1.0-design.md) and [upgrade fixture](../tests/fixtures/v0.9-workspace.sql) anchor these commitments.
 
+## Upgrade to v1.4
+
+Existing schemas, CLI commands, built-ins and workspace formats stay unchanged. Before adding [script pins](scripting.md), keep a copy of the workspace for downgrade. Store the exact approved script files with your project and provide them again on restart, backup and restore, including files used by older instances. A v1.3 executable cannot resolve script pins.
+
 ## Upgrade to v1.3
 
 No migration is required. Existing CLI and Rust entry points start with no approvals. Before adding [transformations](transformations.md) back up the original workspace. Supply the union of all required versions on restart, including older live instances and catalog revisions. A v1.2 executable cannot open scenarios or recover workspaces using the new field. Downgrade using the original copy.

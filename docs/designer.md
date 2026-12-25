@@ -4,6 +4,7 @@ Run the [dashboard](../README.md#try-the-dashboard) with a schema 2, 3, 4 or 5 f
 
 ## Choose a starting point
 
+- For [scripted fees](scripting.md), start with `--script examples/fees-v1.bis` and open [reporting-fees.yaml](../examples/reporting-fees.yaml) using **Open YAML or JSON**. Check **Transformations** for approved pins, input fields and outputs. Export preserves the pin. Copy approved sources separately using the filenames shown in the launch command.
 - **Decode a reference** appears with `--allow-transform fixed_reference@1`. On schema 5 drafts open **Transformations** to inspect approved contracts and edit aliases as JSON. The export command includes each required version once. See [the reference walkthrough](transformations.md).
 - **Data-driven reporting** starts a [schema 5 scenario](business-rules.md). Edit Boolean expressions in the conditions panel and use **derive** to bind calculated values. Enter JSON in expression and template fields. Quote exact amounts. Workflow supports optional messaging and loopback webhook data.
 - **Reporting with messaging** starts a [schema 4 scenario](messaging.md). Under Workflow, edit the JSON for queues, exchanges, bindings and handlers or the selected event's publication. Export and validate the draft before starting an AMQP client. The operator sets credentials and the listener separately.
@@ -54,7 +55,7 @@ These endpoints require the opt-in dashboard. Send the UTF-8 document as the ent
 | Request | Input |
 | --- | --- |
 | `GET /admin/v1/designer/templates/{name}` | One of the names above, no body. |
-| `GET /admin/v1/designer/transforms` | No body. Returns an array of approved contracts with `id`, `input` and `output`. Defaults to `[]`. |
+| `GET /admin/v1/designer/transforms` | No body. Returns an array of approved contracts with `id`, `input` and `output`. Script entries also have `kind: script` and `input.fields`. Defaults to `[]`. |
 | `POST /admin/v1/designer/validate` | A schema 1–5 YAML or JSON document. |
 | `POST /admin/v1/designer/openapi` | A local OpenAPI document for generating a schema 2 scenario. |
 

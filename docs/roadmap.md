@@ -1,8 +1,8 @@
 # Roadmap from v1.0 onward
 
-**Released through [v1.3.0](releases/v1.3.0.md).** The next milestone is v1.4. The [project specification](../PROJECT_SPEC.md#planned-milestones) defines the planned scope and the [engineering strategy](../ENGINEERING_STRATEGY.md#8-progressive-rollout-and-release-checks) defines how to verify it.
+**Released through [v1.4.0](releases/v1.4.0.md).** The next milestone is v1.5. The [project specification](../PROJECT_SPEC.md#planned-milestones) defines the planned scope and the [engineering strategy](../ENGINEERING_STRATEGY.md#8-progressive-rollout-and-release-checks) defines how to verify it.
 
-**Why this order?** We want an engineer or agent to turn a business case and an OpenAPI document into a simulation another tester can run independently. Built-in transformations cover reusable operations. Scripts add client-specific rules. Packaging brings the scenario, dependencies and tests together before we expand protocol support and add compiled plugins. Runtime choices, syntax and release dates remain open.
+**Why this order?** We want an engineer or agent to turn a business case and an OpenAPI document into a simulation another tester can run independently. Built-in transformations cover reusable operations. Scripts add client-specific rules. Packaging brings the scenario, dependencies and tests together before we expand protocol support and add compiled plugins. Future runtime choices and release dates remain open.
 
 | Target | Question a tester should be able to answer |
 | --- | --- |
@@ -67,7 +67,7 @@ The [v1.5 packaging plan](#v15-simulation-packaging-and-portability) now covers 
 
 **Acceptance checks.** Compare equivalent HTTP and AMQP submissions. Test decimal precision, conflicting matches, missing fields, explicit nulls and budget exhaustion. A failed evaluation must discard staged records, generated IDs, jobs and outgoing copies. A configured rejection commits normally.
 
-**Deferred.** A later textual expression syntax should reuse the typed evaluator. User-authored scripts have a separate execution model planned for v1.4.
+**Deferred.** A later textual expression syntax should reuse the typed evaluator. External [script files](scripting.md) have their own grammar and reuse the evaluator.
 
 ## Shared transformation contract
 
@@ -89,17 +89,17 @@ A transformation maps explicit inputs to a typed result. Start with [schema 5 ex
 
 ## v1.4 Sandboxed user-authored scripting
 
-**Next milestone.** Let an integration engineer or an authoring agent add client-specific logic without recompiling BIS. Register external script files through the shared contract. Validate scripts and their typed interfaces before startup. Support standalone tests, source locations in diagnostics and script references in the designer.
+**Implemented.** [Typed script files](scripting.md) add client logic without recompiling BIS. Validate each file offline against fixtures, inspect its interface in the designer and pin the approved source through the schema 5 transformation contract.
 
 **Reporting case.** A client adds a fee schedule with exceptions for certain currencies and submission dates. Change the script and its fixtures while the same BIS executable continues to run the earlier version for existing instances.
 
 **Acceptance checks.** Compare amounts and rejection reasons against independent expected results over HTTP and AMQP. Replay after restart. Reject forbidden access, incompatible results and excessive work or memory use. A failed script must leave no partial writes or receipts.
 
-**Decision before implementation.** Compare language runtimes using the reporting case. Rhai is an initial candidate. Assess decimal behavior, resource enforcement, supported context, version pinning, error reporting and portability before selecting a language.
+**Decision.** The [runtime comparison](v1.4-design.md#decision-before-implementation) led to a bounded statement language using BIS decimals and the existing evaluator. The script sees only typed scalars. No imports, loops, filesystem or host bindings are available.
 
 ## v1.5 Simulation packaging and portability
 
-**Goal.** Move a complete project between machines. Add a manifest, locked dependencies, integrity checks, offline project validation and portable archives. Include scenarios, OpenAPI contracts, scripts, synthetic fixtures, verification plans and replay instructions. Support dashboard import and export. Keep credentials and operator approvals local.
+**Next milestone.** Move a complete project between machines. Add a manifest, locked dependencies, integrity checks, offline project validation and portable archives. Include scenarios, OpenAPI contracts, scripts, synthetic fixtures, verification plans and replay instructions. Support dashboard import and export. Keep credentials and operator approvals local.
 
 **Reporting case.** An engineer or agent prepares the reporting simulation on Windows. A second tester imports it on Linux and reproduces the same submissions, fees and receipts offline. Existing single-file scenarios remain usable.
 

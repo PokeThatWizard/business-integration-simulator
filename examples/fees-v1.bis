@@ -1,0 +1,13 @@
+script fees@1
+input currency string
+input submitted date
+input amount decimal
+
+let eur = eq(currency, "EUR")
+let usd = eq(currency, "USD")
+let waived = all(eur, eq(submitted, "2026-12-25"))
+let rate = if(eur, 0.01, 0.02)
+
+output accepted boolean = any(eur, usd)
+output fee decimal = if(all(accepted, not(waived)), round(mul(amount, rate), 2), 0)
+output reason string = if(accepted, if(waived, "WAIVED", "STANDARD"), "UNSUPPORTED_CURRENCY")
