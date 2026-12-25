@@ -1,0 +1,38 @@
+steps:
+  - request:
+      method: POST
+      path: /reports
+      fixture: fixtures/ordinary.json
+      status: 201
+      json: { id: "1", quote: { accepted: true, fee: "1", reason: STANDARD } }
+  - request:
+      method: POST
+      path: /reports
+      fixture: fixtures/holiday.json
+      status: 201
+      json: { id: "2", quote: { accepted: true, fee: "0", reason: WAIVED } }
+  - request:
+      method: POST
+      path: /reports
+      fixture: fixtures/unsupported.json
+      status: 201
+      json: { id: "3", quote: { accepted: false, fee: "0", reason: UNSUPPORTED_CURRENCY } }
+  - messages: { generation: 0, queue: reporting, state: ready, count: 0 }
+  - advance_ms: 5000
+  - request:
+      method: GET
+      path: /reports/1
+      status: 200
+      json: { validation: ACCEPTED, quote: { accepted: true, fee: "1", reason: STANDARD } }
+  - request:
+      method: GET
+      path: /reports/2
+      status: 200
+      json: { validation: ACCEPTED, quote: { accepted: true, fee: "0", reason: WAIVED } }
+  - request:
+      method: GET
+      path: /reports/3
+      status: 200
+      json: { validation: REJECTED, quote: { accepted: false, fee: "0", reason: UNSUPPORTED_CURRENCY } }
+  - messages: { generation: 0, queue: reporting, state: ready, count: 3 }
+  - verify: verification/history.json

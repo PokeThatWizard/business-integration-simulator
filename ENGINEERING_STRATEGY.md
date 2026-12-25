@@ -165,7 +165,7 @@ Do not weaken an existing test solely to make a new implementation pass. If expe
 
 ## 8. Progressive rollout and release checks
 
-The [release plan](PROJECT_SPEC.md#7-incremental-release-plan) defines product scope. The checks below apply as each capability enters its milestone. Rows from v1.5 onward describe planned verification.
+The [release plan](PROJECT_SPEC.md#7-incremental-release-plan) defines product scope. The checks below apply as each capability enters its milestone. Rows from v1.6 onward describe planned verification.
 
 | Milestone | Verification focus |
 |---|---|
@@ -183,7 +183,7 @@ The [release plan](PROJECT_SPEC.md#7-incremental-release-plan) defines product s
 | v1.2 | Replay the [business rule cases](docs/v1.2-design.md#verification) across [HTTP](tests/support/rules.rs) and [AMQP](experiments/amqp/lifecycle.py). Keep the independent [packaged walkthrough](examples/business_rules.py) in both distribution checks. Check exact decimals, missing and null values, query order and resource limits against independent expectations. Verify that configured rejections commit and failed evaluations discard staged records, IDs, jobs and outgoing copies. |
 | v1.3 | Pin the built-in transformation version in each [replay fixture](tests/support/transforms.rs). Check [both packaged versions](examples/transforms.py), native AMQP parity and designer discovery. Reject incompatible types, versions and unsupported capabilities. Run two scenarios on different versions across restart. Inject failure after a staged write and verify rollback. |
 | v1.4 | Compare [script fixtures](examples/fees-v1.yaml) with independent [HTTP](tests/support/scripts.rs) and [AMQP](experiments/amqp/lifecycle.py) expectations. Check source diagnostics, version and digest pinning, denied access, deterministic operation and allocation bounds, invalid results and instance isolation. Run the [packaged walkthrough](examples/fees.py). |
-| v1.5 | Export a complete project and replay it offline on a clean host. Compare ordered outcomes. Reject missing, modified, incompatible or out-of-project resources before execution. Verify that archives exclude credentials and grant no permissions. |
+| v1.5 | Export a [complete project](docs/projects.md) and replay it offline on a clean host. Compare archive bytes and ordered outcomes with the [independent walkthrough](examples/portable.py). Reject missing, modified, incompatible or out-of-project resources before execution. Verify that archives exclude credentials and grant no permissions. |
 | v1.6 | Run the same normalized events through HTTP and the proposed adapter. Compare state, ordering and failures. Test ambiguous mappings, malformed frames and size limits at the adapter boundary. |
 | v1.7 | Run a pinned WebAssembly reference plugin on Windows, Linux and Docker. Check host interface compatibility, denied imports, traps, instruction and memory exhaustion, rollback and replay of older versions. |
 | v1.8+ | If justified, model ownership changes with controlled delays, partitions and restarts. Replay against multiple processes and verify that stale owners cannot commit or start new effects. |

@@ -111,3 +111,14 @@ Invalid controls return 400 `invalid_control`. Unknown or non-manual events retu
 Schema 3 history adds `time_ms` for elapsed workflow time. Event and webhook entries use the event time, set `route` to null and identify the event in `rule`. The `method` field uses `EVENT` for updates and `WEBHOOK` for delivery results. Successful updates report 200 `applied`. Delivery uses the receiver's HTTP status with `delivered` or `webhook_rejected`, or a local 502 `webhook_failed`, 503 `webhook_queue_full` or 504 `webhook_timeout`. Completion order relative to other requests depends on network timing. A reset clears pending jobs, counters and clock while retaining bounded history. A late delivery result cannot enter the new generation.
 
 See [shared mode](shared.md) for session, audit, reader grants, role requirements, expiry, 401, 403 and 429 errors and manual redelivery. Shared summaries include `access` with owner, readers and expiry. A retained failed notice sets `redeliverable` to true. [HTTPS retries](shared.md#https-webhooks) use the same history stream.
+
+## Project transfers
+
+With the dashboard enabled, designer permissions apply to both operations. See [format 1](projects.md#format-1) for paths, approvals and limits.
+
+| POST under `/admin/v1/designer/` | Input | Success |
+| --- | --- | --- |
+| `project-import` | Raw canonical .bisproj bytes | 200 JSON with scenario JSON string `document`, `warnings` and `project` mapping paths to text |
+| `project-export` | JSON with edited `document` string and optional unchanged `project` map | 200 `application/zip` with a refreshed lock |
+
+A missing project map creates a minimal scenario-only project. Neither operation executes tests or supplies approvals. Invalid transfers return 422 `invalid_project`. Existing body, concurrency and access limits apply. The [catalog](workspace.md#catalog-api) also accepts raw project bytes on revision PUT. GET of a saved project includes the resource map alongside the editable scenario.

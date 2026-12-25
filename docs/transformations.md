@@ -17,8 +17,8 @@ For an interactive run use the [reporting example](../examples/reporting-referen
 With Docker, use the bundled file. Override the image's server entry point for the standalone listing command.
 
 ```sh
-docker run --rm --entrypoint bis ghcr.io/pokethatwizard/business-integration-simulator:1.4.0 --list-transforms
-docker run --rm --init --read-only -p 127.0.0.1:8080:8080 ghcr.io/pokethatwizard/business-integration-simulator:1.4.0 --config /etc/bis/references.yaml --allow-transform fixed_reference@1 --dashboard
+docker run --rm --entrypoint bis ghcr.io/pokethatwizard/business-integration-simulator:1.5.0 --list-transforms
+docker run --rm --init --read-only -p 127.0.0.1:8080:8080 ghcr.io/pokethatwizard/business-integration-simulator:1.5.0 --config /etc/bis/references.yaml --allow-transform fixed_reference@1 --dashboard
 ```
 
 1. Create an instance at [the dashboard](http://127.0.0.1:8080/dashboard) or POST `{}` to `/admin/v1/instances`. These paths assume the first instance in a fresh workspace.

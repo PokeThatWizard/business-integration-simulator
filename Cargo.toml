@@ -1,6 +1,6 @@
 [package]
 name = "business-integration-simulator"
-version = "1.4.0"
+version = "1.5.0"
 edition = "2024"
 license = "MIT"
 description = "Local, deterministic HTTP simulations for integration tests"
@@ -17,6 +17,8 @@ path = "src/lib.rs"
 rcgen = { version = "0.14", default-features = false, features = ["ring"] }
 
 [dependencies]
+cap-std = "4.0.3"
+zip = { version = "=9.10.1", default-features = false }
 amq-protocol = { version = "=10.9.0", default-features = false }
 tempfile = "3"
 ring = "0.17"

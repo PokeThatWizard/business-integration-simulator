@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## [1.5.0](docs/releases/v1.5.0.md) — 2026-12-25
+
+- Added [portable projects](docs/projects.md) with a manifest, SHA-256 lock, deterministic archives and independent operator approval.
+- Added `init`, `lock`, `validate`, `inspect`, `package`, `test` and `run` with a built-in reporting example and [cross-platform checks](examples/portable.py).
+- Added designer import and export and complete project snapshots for catalog revisions and SQLite recovery.
+
 ## [1.4.0](docs/releases/v1.4.0.md) — 2026-12-25
 
 - Fixed a shared dashboard startup race that could disable the simulator key field before sign-in.

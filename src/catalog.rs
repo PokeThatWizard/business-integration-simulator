@@ -53,6 +53,8 @@ impl Policy {
     }
 
     pub fn compile(&self, document: &str) -> Result<Scenario, String> {
+        let recovered = crate::Project::recover(document)?;
+        let document = recovered.as_deref().unwrap_or(document);
         let scenario = crate::config::load_approved(document, None, self.strict, &self.transforms)?;
         if !self.webhooks
             && scenario

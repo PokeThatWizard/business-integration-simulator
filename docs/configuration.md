@@ -158,3 +158,7 @@ After an event succeeds, the simulator queues one JSON POST. A sample payload fo
 ```
 
 The key identifies the affected record. Keep it synthetic. Headers, trade data and stored objects are excluded. Each instance delivers in order with one in-flight request, 64 queued notifications and a two-second real-time deadline per attempt through receipt of response headers. A 2xx is success. Other statuses, timeouts, connection failures and full queues are recorded without retries or rollback. Reset and deletion cancel queued work and stop the worker. A receiver may already have observed an in-flight POST. Use the generation to distinguish it.
+
+## Project configuration
+
+The optional [format 1 manifest](projects.md#format-1) references a single schema 2–5 file. Project version, scenario schema and transformation versions are independent. Project validation checks declared resources before constructing the same scenario used by the single-file server.

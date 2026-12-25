@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const { mkdtemp, readFile, rm } = require("node:fs/promises");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
-const { spawn } = require("node:child_process");
+const { spawn, execFileSync } = require("node:child_process");
 const { once } = require("node:events");
 
 async function replay(page, binary, file) {
@@ -168,6 +168,25 @@ module.exports = async function designer(browser, origin, binary) {
     assert.equal(fresh.workflow.clock, "real");
     assert.equal(fresh.routes[0].fallback.status, 404);
     assert.equal(fresh.routes[0].rules[0].when.query.mode, "slow");
+    await click("#library");
+    const directory = join(dir, "portable");
+    const archive = join(dir, "original.bisproj");
+    execFileSync(binary, ["init", directory]);
+    execFileSync(binary, ["package", directory, "--output", archive]);
+    await upload("#import-project", archive);
+    await page.waitForSelector("#workspace:not([hidden])");
+    await page.fill("#name", "edited-project");
+    await page.keyboard.press("Tab");
+    await click("#store");
+    await page.waitForSelector("#state:text('Saved')");
+    await click("#library");
+    await click("#catalog .row:has-text('edited-project') button:text('Edit')");
+    await save("#export-project");
+    const inspected = JSON.parse(execFileSync(binary, ["inspect", file]));
+    assert.equal(inspected.name, "edited-project");
+    assert.deepEqual(inspected.tests, ["tests/reporting.yaml"]);
+    const tested = execFileSync(binary, ["test", file, "--allow-transform", "fees@1:06102c2c0d7bea63a6bd2723bbfa633c8b2bf59b721dc30ef2e50beb242a7e39"]);
+    assert.equal(JSON.parse(tested).results[0].steps.length, 10);
     assert.deepEqual(errors, []);
     console.log("Designer import, editing, export and workflow replay verified");
   } finally {

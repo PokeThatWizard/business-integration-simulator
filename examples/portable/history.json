@@ -1,0 +1,1 @@
+{"expectations":[{"method":"POST","rule":"submit","status":201,"count":3},{"method":"GET","rule":"poll","status":200,"count":3}]}

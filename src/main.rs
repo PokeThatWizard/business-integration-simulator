@@ -13,7 +13,13 @@ use std::{
 };
 
 #[derive(Parser)]
-#[command(name = "bis", version, about)]
+#[command(
+    name = "bis",
+    version,
+    about,
+    subcommand_negates_reqs = true,
+    args_conflicts_with_subcommands = true
+)]
 // Docker supplies --bind through its entry point even for offline commands.
 #[command(group(clap::ArgGroup::new("script_check")
     .args(["check_script","fixtures"]).multiple(true)
@@ -24,6 +30,8 @@ use std::{
         "history_limit","history_ttl_seconds","database","database_limit_mib","amqp_port"
     ])))]
 struct Args {
+    #[command(subcommand)]
+    command: Option<ProjectCommand>,
     /// Register and approve a local script snapshot. Repeat for more.
     #[arg(
         long,
@@ -130,7 +138,86 @@ fn read(file: &std::path::Path) -> Result<String, String> {
     Ok(text)
 }
 
+#[derive(clap::Subcommand)]
+enum ProjectCommand {
+    /// Create a new synthetic reporting project directory.
+    Init { directory: PathBuf },
+    /// Refresh bis.lock after reviewing local edits.
+    Lock { directory: PathBuf },
+    /// Validate a project directory or archive offline.
+    Validate { path: PathBuf },
+    /// Show file hashes and required transformation IDs without execution.
+    Inspect { path: PathBuf },
+    /// Write a new canonical .bisproj archive.
+    Package {
+        directory: PathBuf,
+        #[arg(long)]
+        output: PathBuf,
+    },
+    /// Run ordered offline replay plans in isolated workspaces.
+    Test {
+        path: PathBuf,
+        #[arg(long, value_name = "EXACT_ID")]
+        allow_transform: Vec<String>,
+    },
+    /// Serve a project in memory.
+    Run {
+        path: PathBuf,
+        #[arg(long, value_name = "EXACT_ID")]
+        allow_transform: Vec<String>,
+        #[arg(long,default_value_t=Ipv4Addr::LOCALHOST)]
+        bind: Ipv4Addr,
+        #[arg(long, default_value_t = 8080)]
+        port: u16,
+        #[arg(long)]
+        dashboard: bool,
+        #[arg(long)]
+        amqp_port: Option<u16>,
+    },
+}
+
+async fn project(command: ProjectCommand) -> Result<(), String> {
+    use business_integration_simulator::Project;
+    match command {
+        ProjectCommand::Init { directory } => Project::init(&directory)?,
+        ProjectCommand::Lock { directory } => Project::lock(&directory)?,
+        ProjectCommand::Validate { path } | ProjectCommand::Inspect { path } => {
+            println!("{}", Project::open(&path)?.inspect())
+        }
+        ProjectCommand::Package { directory, output } => {
+            Project::open(&directory)?.package(&output)?
+        }
+        ProjectCommand::Test {
+            path,
+            allow_transform,
+        } => println!("{}", Project::open(&path)?.test(&allow_transform).await?),
+        ProjectCommand::Run {
+            path,
+            allow_transform,
+            bind,
+            port,
+            dashboard,
+            amqp_port,
+        } => {
+            let workspace = Project::open(&path)?.workspace(&allow_transform, dashboard)?;
+            let password = if amqp_port.is_some() {
+                Some(
+                    std::env::var("BIS_AMQP_PASSWORD")
+                        .map_err(|_| "set BIS_AMQP_PASSWORD to enable local AMQP")?,
+                )
+            } else {
+                None
+            };
+            return serve(workspace, bind, port, amqp_port, password).await;
+        }
+    }
+    Ok(())
+}
+
 async fn run(args: Args) -> Result<(), String> {
+    if let Some(command) = args.command {
+        return project(command).await;
+    }
     if args.list_transforms {
         println!(
             "{}",
@@ -243,12 +330,22 @@ async fn run(args: Args) -> Result<(), String> {
         eprintln!("{path}: warning: {warning}");
     }
 
-    let bind = SocketAddrV4::new(args.bind, args.port);
+    serve(workspace, args.bind, args.port, args.amqp_port, password).await
+}
+
+async fn serve(
+    workspace: Workspace,
+    bind: Ipv4Addr,
+    port: u16,
+    amqp_port: Option<u16>,
+    password: Option<String>,
+) -> Result<(), String> {
+    let bind = SocketAddrV4::new(bind, port);
     let listener = tokio::net::TcpListener::bind(bind)
         .await
         .map_err(|e| format!("cannot bind {bind}: {e}"))?;
     let address = listener.local_addr().map_err(|e| e.to_string())?;
-    let router = if let Some(port) = args.amqp_port {
+    let router = if let Some(port) = amqp_port {
         let broker = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port))
             .await
             .map_err(|e| format!("cannot bind AMQP: {e}"))?;

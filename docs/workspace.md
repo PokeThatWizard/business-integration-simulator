@@ -73,3 +73,7 @@ docker run --rm --init --read-only -p 127.0.0.1:8080:8080 --mount type=volume,so
 ```
 
 Repeat the reporting exercise and run the same container command again after stopping it. The named volume survives container removal. The image prepares the mount directory for UID and GID 10001. A host bind mount must also grant that user write access.
+
+## Project revisions
+
+A [project upload](management-api.md#project-transfers) stores the complete project text, including script sources and synthetic fixtures, with a revision. Treat database files and backups accordingly. Instances retain their pinned revision. Recovery rechecks the lock, editable scenario and current transformation permissions. Retain the locally approved script files. A plain scenario PUT creates a scenario-only revision.

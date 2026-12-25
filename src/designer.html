@@ -15,6 +15,7 @@
     <strong>Scenario designer</strong>
     <button id="library">New or import</button>
     <button id="validate">Validate &amp; preview</button>
+    <button id="export-project">Export project ↓</button>
     <button class="primary" id="export">Export JSON ↓</button>
   </header>
   <main>
@@ -27,6 +28,8 @@
       </div>
       <div class="row toolbox">
         <button id="open">Open YAML or JSON</button>
+        <button id="import-project">Import project</button>
+        <input hidden type="file" id="project-file" accept=".bisproj">
         <button id="openapi">Import OpenAPI</button>
         <input hidden type="file" id="file" accept=".json,.yml,.yaml">
         <select id="schema" aria-label="New scenario type">

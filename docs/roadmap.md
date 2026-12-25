@@ -1,6 +1,6 @@
 # Roadmap from v1.0 onward
 
-**Released through [v1.4.0](releases/v1.4.0.md).** The next milestone is v1.5. The [project specification](../PROJECT_SPEC.md#planned-milestones) defines the planned scope and the [engineering strategy](../ENGINEERING_STRATEGY.md#8-progressive-rollout-and-release-checks) defines how to verify it.
+**Released through [v1.5.0](releases/v1.5.0.md).** The next milestone is v1.6. The [project specification](../PROJECT_SPEC.md#planned-milestones) defines the planned scope and the [engineering strategy](../ENGINEERING_STRATEGY.md#8-progressive-rollout-and-release-checks) defines how to verify it.
 
 **Why this order?** We want an engineer or agent to turn a business case and an OpenAPI document into a simulation another tester can run independently. Built-in transformations cover reusable operations. Scripts add client-specific rules. Packaging brings the scenario, dependencies and tests together before we expand protocol support and add compiled plugins. Future runtime choices and release dates remain open.
 
@@ -99,17 +99,17 @@ A transformation maps explicit inputs to a typed result. Start with [schema 5 ex
 
 ## v1.5 Simulation packaging and portability
 
-**Next milestone.** Move a complete project between machines. Add a manifest, locked dependencies, integrity checks, offline project validation and portable archives. Include scenarios, OpenAPI contracts, scripts, synthetic fixtures, verification plans and replay instructions. Support dashboard import and export. Keep credentials and operator approvals local.
+**Implemented.** [Portable projects](projects.md) move one managed scenario, its contract, scripts, fixtures, verification plans and instructions between machines. Validate and replay offline or edit a copy in the dashboard. Operator approvals remain local.
 
 **Reporting case.** An engineer or agent prepares the reporting simulation on Windows. A second tester imports it on Linux and reproduces the same submissions, fees and receipts offline. Existing single-file scenarios remain usable.
 
 **Acceptance checks.** Round-trip through the designer and catalog. Verify pinned resources and compare the results on clean hosts. Reject missing, altered or incompatible dependencies and paths outside the project before running any code. Importing a project must never grant it permissions.
 
-**Decision before implementation.** Define the project and lock formats, resource layout, compatibility rules and offline workflow. Candidate commands include `bis init`, `bis validate`, `bis test`, `bis run` and `bis package`. These names are illustrative. Reserve room for future plugin dependencies without requiring a plugin runtime.
+**Decision.** [Format 1](v1.5-design.md) locks explicit resources and uses canonical ZIP archives. Test plans use fresh in-memory workspaces. Future dependency types require a compatible format change.
 
 ## v1.6 Additional protocols
 
-**Proposed first step.** Select one additional protocol based on the client to be tested. SOAP/XML is the leading candidate for legacy reporting clients. Other candidates include WebSockets, gRPC, SFTP, file-based CSV or fixed-width batches and Kafka. Choose one based on a real integration need.
+**Next milestone.** Select one additional protocol based on the client to be tested. SOAP/XML is the leading candidate for legacy reporting clients. Other candidates include WebSockets, gRPC, SFTP, file-based CSV or fixed-width batches and Kafka. Choose one based on a real integration need.
 
 **Reporting case.** A legacy client submits a report through a SOAP operation. An HTTP client polls the returned reference in the same instance. Both see the same technical and validation decisions. The adapter owns envelope parsing and fault formatting. The instance owns the report and its clock.
 

@@ -24,7 +24,7 @@ use tokio::{
 };
 
 #[path = "verification.rs"]
-mod verification;
+pub(crate) mod verification;
 
 const MAX_INSTANCES: usize = 32;
 const MAX_HISTORY: usize = 256;

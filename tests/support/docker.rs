@@ -91,6 +91,30 @@ impl Container {
 #[test]
 #[ignore = "requires a local Docker engine and built bis image"]
 fn image_contract() {
+    // The pinned Linux image must reproduce the native starter without networking.
+    let output = docker(&[
+        "run",
+        "--pull=never",
+        "--rm",
+        "--network",
+        "none",
+        "--read-only",
+        "--tmpfs",
+        "/tmp",
+        "--entrypoint",
+        "/bin/sh",
+        IMAGE,
+        "-ec",
+        "bis init /tmp/a; bis package /tmp/a --output /tmp/a.bisproj; sha256sum /tmp/a.bisproj; bis test /tmp/a.bisproj --allow-transform fees@1:06102c2c0d7bea63a6bd2723bbfa633c8b2bf59b721dc30ef2e50beb242a7e39",
+    ]);
+    let (digest, report) = output.split_once('\n').unwrap();
+    assert_eq!(
+        digest.split_whitespace().next(),
+        Some("c40a30153d2860ee837a4b4cb62bd9b3ff926c578f5cfaf4dfcd3a83cf77e113")
+    );
+    let result: serde_json::Value = serde_json::from_str(report).unwrap();
+    assert_eq!(result["passed"], true);
+    assert_eq!(result["results"][0]["steps"].as_array().unwrap().len(), 10);
     assert_eq!(
         docker(&["image", "inspect", "--format", "{{.Config.User}}", IMAGE]),
         "10001:10001"

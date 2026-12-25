@@ -1,0 +1,27 @@
+openapi: 3.0.4
+info: { title: Synthetic fee reporting, version: "1.0" }
+paths:
+  /reports:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currency, submitted, amount]
+              properties:
+                currency: { type: string }
+                submitted: { type: string }
+                amount: { type: string }
+      responses:
+        "201": { description: Quoted }
+    get:
+      responses:
+        "200": { description: All reports }
+  /reports/{id}:
+    get:
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Validation result }

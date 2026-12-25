@@ -13,6 +13,8 @@ mod http;
 mod instances;
 mod messaging;
 mod openapi;
+mod project;
+pub use project::Project;
 mod schema;
 mod script;
 pub use script::check_script;

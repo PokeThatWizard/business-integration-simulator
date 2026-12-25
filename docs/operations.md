@@ -50,3 +50,7 @@ Counters start at zero on restart. Gauges sample individual instances during col
 - [ ] Run one process per SQLite file. Grant write access only to the intended service account. Back up into a private directory and verify restoration to a fresh file. The container runs as UID 10001.
 - [ ] Permit only required [HTTPS receivers](shared.md#https-webhooks). Review their pinned address, TLS identity, credential source and egress restrictions. Test exhaustion and cancellation. Keep catalog callbacks disabled unless required.
 - [ ] Verify readiness and an actual synthetic submission and poll. Rehearse shutdown, restart, pending event recovery and rollback before admitting other users.
+
+## Portable projects
+
+[Offline replay](projects.md) needs no credentials, database or listener. Review all files and verify the sender before approving script IDs. Projects saved to a catalog become part of local storage and backups. Keep the approved source files available for [recovery](workspace.md#project-revisions).

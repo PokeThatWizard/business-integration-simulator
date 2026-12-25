@@ -60,3 +60,7 @@ These endpoints require the opt-in dashboard. Send the UTF-8 document as the ent
 | `POST /admin/v1/designer/openapi` | A local OpenAPI document for generating a schema 2 scenario. |
 
 The [loader limits](configuration.md#schema-1) apply. Input and exported document must each fit 1 MiB. Malformed UTF-8 or an unexpected GET body returns 400, an unknown operation 404, a wrong method 405 and excessive input 413. Unsupported fields, invalid documents and lossy conversions return 422 with `error: invalid_document` and a diagnostic `message`. Two concurrent validation jobs are permitted per server. Retry a 503 `designer_busy` after the active jobs finish. These operations never create instances, execute webhooks or consume simulation counters.
+
+## Transfer a project
+
+Use **Import project** to open a [BIS archive](projects.md#designer-and-docker) with the server's existing approvals. Edit the scenario, then **Save** for a complete catalog revision or **Export project** to download a checked archive with an updated lock. Supporting files stay with the draft. Recheck expectations with `bis test`. Use the source directory to edit scripts, fixtures and plans. A standalone managed draft can export a minimal project without tests if it needs no script file. **Export JSON** still exports the scenario alone.
