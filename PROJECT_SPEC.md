@@ -34,7 +34,7 @@ The primary user may be a developer, QA engineer or business analyst. The first 
 | Protocols | REST and outbound webhooks today. An optional embedded AMQP 0-9-1 broker shares instance state. |
 | Behavior | Static and dynamic responses; request matching; conditions; state; data manipulation; scheduled and triggered actions. |
 | State | Generic, instance-local data and workflow state, with a repeatable initial state. |
-| Configuration | Declarative files and reusable templates. Schema 5 supports structured expressions. Custom scripting is deferred. |
+| Configuration | Declarative files and reusable templates. Schema 5 supports structured expressions. Sandboxed scripting is planned for v1.4. |
 | Instances | Multiple concurrent instances; distinct URL prefixes; dynamic lifecycle. |
 | Runtime control | Preconfigured behavior and management API controls can both influence an instance. |
 | Time | Scheduled events, request-count triggers, manual triggers, state conditions and simulated time. |
@@ -204,7 +204,7 @@ v1.0 offers [Windows and Linux x86-64 archives](README.md#download-a-binary), an
 
 For shared deployment, a separate [operator policy](docs/shared.md#account-policy) specifies accounts, roles, resource limits and permitted destinations. Configured mock authentication is different from protecting the management API itself.
 
-Protocol adapters and custom script execution, if introduced, connect to the common event/action engine and its instance boundaries. The core will not depend on proprietary ETRM interfaces.
+Future protocol adapters use the common event/action engine. Built-in Rust transformations, user-authored scripts and WebAssembly plugins share a [planned typed contract](docs/roadmap.md#shared-transformation-contract). Operators approve implementations and capabilities. Scenarios pin versions and pass explicit inputs. The engine owns state, sequencing and effects. The core will not depend on proprietary ETRM interfaces.
 
 ## 6. Configuration design
 
@@ -245,13 +245,17 @@ The current release is [v1.2.0](docs/releases/v1.2.0.md). The Cargo package is `
 
 ### Planned milestones
 
-Subsequent milestones may change as integration needs emerge. The [expanded roadmap](docs/roadmap.md) records reporting examples, trade-offs, candidate improvements and acceptance checks. Resolve the [open decisions](#9-decisions-still-open) as each milestone starts. The [engineering strategy](ENGINEERING_STRATEGY.md#8-progressive-rollout-and-release-checks) defines how to verify each increment.
+The agreed sequence prioritizes authoring and portable replay before additional protocols and independently compiled plugins. Detailed design remains open for each milestone. The [expanded roadmap](docs/roadmap.md) records reporting examples, trade-offs, candidate improvements and acceptance checks. Resolve the [open decisions](#9-decisions-still-open) as each milestone starts. The [engineering strategy](ENGINEERING_STRATEGY.md#8-progressive-rollout-and-release-checks) defines how to verify each increment.
 
 | Target | Deliverable | Acceptance criteria |
 |---|---|---|
-| v1.3 | Custom extensions and plugins | Run a versioned, operator-approved transformation. Reject missing or incompatible implementations before launch. |
-| v1.4 | Additional protocols | Exercise one new protocol against the same report state and clock as HTTP. Verify equivalent outcomes and protocol-specific errors. |
-| v1.5+ | Distributed deployment, conditional on measured need | Demonstrate exclusive instance ownership and recovery through a node failure without allowing stale writes or duplicate scheduled transitions. |
+| v1.3 | Extension architecture and built-in transformations | Discover and reuse operator-approved Rust transformations with typed inputs, outputs and pinned versions. Reject incompatible implementations before launch. |
+| v1.4 | Sandboxed user-authored scripting | Implement, validate and test a client rule without rebuilding BIS. Enforce isolation and deterministic execution limits. |
+| v1.5 | Simulation packaging and portability | Validate, transfer and replay a complete project offline using locked resources. Keep operator policy and secrets outside the archive. |
+| v1.6 | Additional protocols | Exercise one new protocol against the same report state and clock as HTTP. Verify equivalent outcomes and protocol-specific errors. |
+| v1.7 | WebAssembly plugins | Install and run an independently compiled, approved plugin with the shared contract. Verify the same behavior on Windows, Linux and Docker. |
+| v1.8+ | Distributed deployment, conditional on measured need | Demonstrate exclusive instance ownership and recovery through a node failure without allowing stale writes or duplicate scheduled transitions. |
+| v2.0 | Platform maturity and compatibility, long-term proposal | Review public contracts and rehearse migration and rollback of representative 1.x projects. |
 
 ### Independent AI integration roadmap
 
@@ -344,10 +348,14 @@ The [development tooling review](docs/contributing.md#development-tools) covers 
 
 | Target | Decisions to resolve |
 |---|---|
-| v1.3 | Extension trust model, version compatibility and isolation boundary. |
-| v1.4 | First additional protocol and the minimum behavior a real client needs. |
-| v1.5+ | Evidence for multiple nodes, ownership, failure recovery and acceptable downtime or data loss. |
+| v1.3 | First reusable transformations, typed interface, approval policy and version lifecycle. |
+| v1.4 | Scripting language, sandbox, allowed context, resource budgets and diagnostics. |
+| v1.5 | Manifest and lock formats, portable archive layout, integrity checks and offline commands. |
+| v1.6 | First additional protocol and the minimum behavior a real client needs. |
+| v1.7 | WebAssembly runtime, host interface, permissions, installation and upgrade policy. |
+| v1.8+ | Evidence for multiple nodes, ownership, failure recovery and acceptable downtime or data loss. |
+| v2.0 | Changes that require a major version, supported migration paths and rollback criteria. |
 
 ## 10. Next step
 
-Retain the [v1.2 business rule cases](docs/v1.2-design.md#verification) and earlier regressions. Review the [extension proposal](docs/roadmap.md#v13-custom-extensions-and-plugins) against concrete gaps before implementing v1.3.
+Retain the [v1.2 business rule cases](docs/v1.2-design.md#verification) and earlier regressions. Compare the [v1.3 transformation candidates](docs/roadmap.md#v13-extension-architecture-and-built-in-transformations) with schema 5 expressions and templates. Specify the first reusable conversion and its failure cases before implementation.

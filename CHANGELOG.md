@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Updated the [product roadmap](docs/roadmap.md) to prioritize built-in transformations, sandboxed scripts and portable projects before additional protocols and WebAssembly plugins. Distributed deployment remains conditional. v2.0 is a long-term compatibility proposal.
+
 ## [1.2.0](docs/releases/v1.2.0.md) — 2026-12-25
 
 - Added [schema 5 business rules](docs/business-rules.md) for comparisons, conditional JSON, exact decimal strings, transformations, instance time and bounded searches. Existing schemas retain their behavior.
