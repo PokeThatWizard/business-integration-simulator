@@ -11,3 +11,5 @@ Read the active milestone in PROJECT_SPEC.md and the verification sections of EN
 - Keep one decision path for HTTP and fixtures. Convert external data to checked types before use. Keep I/O, clocks and generated values out of the matcher. Use explicit ordering and ordinary errors for user inputs.
 - Keep synthetic reporting language in examples and tests. Introduce runtime abstractions only for capabilities in scope.
 - Run the focused reproduction and applicable regression checks in docs/contributing.md. Update affected examples, references, decisions and changelog in the same change. Report skipped checks and their reasons.
+
+Use the [local verification runner](../../../docs/engineering.md#daily-use) for quick and focused checks. Inspect the summary first. Open individual failure logs as needed and run full regression before merge.

@@ -1,5 +1,6 @@
 # Cargo build outputs. Keep Cargo.lock for the application.
 /target/
+/xtask/target/
 __pycache__/
 
 # Developer-local scenarios and secrets. Keep synthetic fixtures tracked.

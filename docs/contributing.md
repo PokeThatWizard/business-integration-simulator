@@ -10,6 +10,8 @@ The initial review found a clean `main` at `3a5952f` matching [origin](https://g
 
 ## Quality checks
 
+Use the [ENG-01.1 verification profiles](engineering.md#daily-use) from the source checkout. Start with `cargo xtask verify quick` or `cargo xtask verify feature projects`. Run `cargo xtask doctor --full` before the full local checks. `cargo xtask verify regression` includes the checks below, the client comparison, packages and browser walkthroughs. `cargo xtask verify release` adds reference-host performance. Hosted verification and publication remain separate. The individual commands remain available.
+
 Use the stable channel selected in [rust-toolchain.toml](../rust-toolchain.toml) with rustfmt and Clippy. Cargo.lock fixes dependency resolution. Building bundled SQLite also requires a C compiler and platform headers. Stable can advance, so capture `rustc -Vv` and `cargo -V` with a failure and use that exact toolchain to reproduce it.
 
 ```sh

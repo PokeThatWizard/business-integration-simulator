@@ -18,6 +18,8 @@ Implementation is the default for agreed work. Respect requests for review or di
 
 Start substantial work with its observable contract, ownership, failure modes and reproducible checks. Keep domain terms in synthetic examples and tests. Protect deterministic ordering and keep effects outside the decision core. Preserve minimized failures and earlier regression cases. Explain intentional expectation changes.
 
+Use [ENG-01.1](docs/engineering.md#daily-use) for concise verification. Start with `cargo xtask verify quick` or an affected feature. Read the compact report first and open individual logs for failures. A retry covers only its listed suites. Use full regression before merging and the release profile on the reference host alongside the hosted and publication checks.
+
 Follow [the contribution and release workflow](docs/contributing.md). Include tests, examples and affected documentation with behavior changes. Distinguish planned, implemented and verified work. Report the checks actually run and any remaining gaps. Graphify is optional. Verify findings in source and the living documents.
 
 ## Graphify

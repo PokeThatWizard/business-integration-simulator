@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added [ENG-01.1 developer verification](docs/engineering.md) with local environment checks, focused and complete profiles, compact reports, failed-suite retries and documentation checks. No change to the BIS executable.
+
 ## [1.5.0](docs/releases/v1.5.0.md) — 2026-12-25
 
 - Added [portable projects](docs/projects.md) with a manifest, SHA-256 lock, deterministic archives and independent operator approval.

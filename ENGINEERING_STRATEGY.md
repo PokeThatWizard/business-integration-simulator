@@ -99,6 +99,8 @@ These are progressively implemented invariants. Each becomes a release requireme
 
 ## 6. Layered verification
 
+Keep new checks independently runnable without an agent. For local work, use the [engineering profiles](docs/engineering.md#daily-use). Keep successful output compact, detailed evidence local and failures reproducible. A retry or focused result covers only the work it ran. Missing prerequisites block dependent checks. Preserve full regression and release verification for the exact revision.
+
 Use complementary tests rather than relying on any single testing technique.
 
 | Layer | What it establishes |
