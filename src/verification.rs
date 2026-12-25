@@ -112,7 +112,7 @@ impl Plan {
         let mut requests = entries.by_ref().filter(|e| {
             !(e.rule.is_some()
                 && e.route.is_none()
-                && matches!(e.method.as_str(), "EVENT" | "WEBHOOK"))
+                && matches!(e.method.as_str(), "EVENT" | "WEBHOOK" | "AMQP"))
         });
         let mut matched = 0;
         for (index, expected) in self.expectations.iter().enumerate() {

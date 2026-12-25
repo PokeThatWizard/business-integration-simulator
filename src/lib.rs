@@ -1,6 +1,7 @@
 mod access;
 pub use access::generate_key;
 mod actions;
+mod amqp;
 mod catalog;
 mod config;
 mod designer;
@@ -8,6 +9,7 @@ mod diagnostics;
 mod engine;
 mod http;
 mod instances;
+mod messaging;
 mod openapi;
 mod schema;
 mod storage;

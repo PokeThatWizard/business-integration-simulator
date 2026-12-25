@@ -6,7 +6,7 @@ import pika
 
 def connect():
     params = pika.ConnectionParameters(
-        host="127.0.0.1", port=int(os.environ["PROBE_PORT"]), virtual_host="proof",
+        host="127.0.0.1", port=int(os.environ["PROBE_PORT"]), virtual_host=os.getenv("PROBE_VHOST", "proof"),
         credentials=pika.PlainCredentials("bis", os.environ["PROBE_PASSWORD"]),
         heartbeat=0, socket_timeout=5, stack_timeout=10,
     )

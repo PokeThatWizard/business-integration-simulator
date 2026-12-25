@@ -1,6 +1,6 @@
 # Local workspaces
 
-Start with a schema 2 or 3 configuration. The startup scenario remains the default. A fresh workspace starts empty. Use trusted synthetic data and a loopback port. Default local mode has no authentication. For managed access see [shared workspaces](shared.md). Catalog access exposes saved definitions, and dashboard inspection exposes full stored records.
+Start with a schema 2, 3 or 4 configuration. The startup scenario remains the default. A fresh workspace starts empty. Use trusted synthetic data and a loopback port. Local HTTP management has no authentication. The [optional AMQP socket](messaging.md) requires its own password. For managed access see [shared workspaces](shared.md). Catalog access exposes saved definitions, and dashboard inspection exposes full stored records.
 
 For upgrades, follow the [offline backup and restore procedure](compatibility.md#upgrade-a-v09-reporting-database). Stop the active server first.
 

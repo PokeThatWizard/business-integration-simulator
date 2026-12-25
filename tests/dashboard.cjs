@@ -80,6 +80,7 @@ async function main() {
     assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
     browser = await chromium.launch({ channel: process.platform === "win32" ? "msedge" : "chrome" });
     await verify(browser, origin);
+    await require("./messaging.cjs")(browser, resolve(binary));
     await require("./designer.cjs")(browser, origin, resolve(binary));
     await require("./workspace.cjs")(browser, resolve(binary));
     await require("./shared.cjs")(browser, resolve(binary));

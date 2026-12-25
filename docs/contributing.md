@@ -23,11 +23,13 @@ python -B scripts/test_release.py
 [CI](../.github/workflows/ci.yml) uses GitHub Actions on pull requests and pushes to main with read-only repository access. Run formatting and Clippy on Linux, and the test suite including the reporting example on Linux and Windows. Build the release binary on both platforms. The normal Rust suite uses ephemeral ports and works without Docker. The Linux job also runs the following Docker release checks from the repository root.
 
 ```sh
-docker build --tag bis:1.0.0 .
+docker build --tag bis:1.1.0 .
 cargo test --locked --test http docker::image_contract -- --ignored --exact
 ```
 
 Confirm one Docker test ran and passed. It launches temporary read-only containers on dynamically assigned host loopback ports. It verifies the default static scenario, managed lifecycle, timed reporting workflow, imported scenario, strict request validation, opt-in dashboard inspection, designer validation, retry faults, assertion results, templates, authenticated requests, a mounted example, named-volume recovery, SIGTERM with an admitted request and invalid startup, then removes the containers. The test uses a local engine and local image. Review both base image digests for updates at release time. Keep the image tag aligned with Cargo.toml, CI and the README. Registry publication is separate.
+
+Run [AMQP compatibility and recovery checks](../experiments/amqp/README.md#production-binary) before a messaging release. The normal Cargo tests stay offline. CI runs both client libraries against each release build and the stored trace. Compare with the pinned RabbitMQ image separately.
 
 ## Release procedure
 
@@ -48,7 +50,7 @@ Use the successful **main** push run of Rust checks at the reviewed SHA. Downloa
 After explicit approval and verification of the annotated tag, dispatch [Publish verified release](../.github/workflows/image.yml) on that tag. Substitute the recorded values in this example.
 
 ```sh
-gh workflow run image.yml --ref v1.0.0 -f revision=FULL_SHA -f run_id=MAIN_RUN_ID -f sums=SHA256_OF_SHA256SUMS -f approval=publish-v1.0.0
+gh workflow run image.yml --ref v1.1.0 -f revision=FULL_SHA -f run_id=MAIN_RUN_ID -f sums=SHA256_OF_SHA256SUMS -f approval=publish-v1.1.0
 ```
 
 [The release verifier](../scripts/release.py) checks approval, main, tag, successful run and download identities. The workflow tests the labeled image, creates and downloads the draft assets, pushes the versioned image, checks anonymous access and publishes the draft. It compares all three public files with the reviewed bytes. Independently confirm the public downloads, image digest, revision, version and [dashboard walkthrough](../README.md#try-the-dashboard). Record results with the review. Publication spans two services. Inspect partial results before recovery and never move a published tag or overwrite a versioned image.

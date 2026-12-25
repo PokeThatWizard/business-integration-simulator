@@ -1,6 +1,17 @@
 # Native AMQP proof for BIS v1.1
 
-This isolated experiment tests the [first messaging milestone](../../docs/v1.1-design.md#first-proof-with-a-native-client). The released `bis` executable, HTTP scenarios, production dependency graph and SQLite format are unchanged. Use only disposable local data.
+This isolated experiment tests the [first messaging milestone](../../docs/v1.1-design.md#first-proof-with-a-native-client). The original proof remains isolated. The release executable now runs the same client traces through the instance-owned adapter. Use only disposable local data.
+
+## Production binary
+
+After the setup below, build the release executable from the repository root with `cargo build --release --locked`. From this experiment directory run the following. Omit the .exe suffix on Linux and use the virtual environment's bin/python.
+
+```powershell
+../../local/amqp-venv/Scripts/python.exe compare.py --bis ../../target/release/bis.exe
+../../local/amqp-venv/Scripts/python.exe lifecycle.py ../../target/release/bis.exe -v
+```
+
+The first command compares the actual application with RabbitMQ. Use `--only candidate` to skip Docker. The second runs the [reporting, persistence, reset and access checks](lifecycle.py). Connection settings select each fresh instance by numeric virtual host. The proof-only constraints described below apply to the standalone listener. See the [production limits](../../docs/messaging.md#tested-subset-and-limits).
 
 ## Reproduce
 

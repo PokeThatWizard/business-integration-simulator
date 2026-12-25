@@ -1,6 +1,6 @@
 # Roadmap from v1.0 onward
 
-[v1.0.0](releases/v1.0.0.md) is the stable baseline. v1.1 is in progress and v1.2 has an agreed direction. Later milestones remain proposals. The [project specification](../PROJECT_SPEC.md#planned-milestones) owns scope and the [engineering strategy](../ENGINEERING_STRATEGY.md#8-progressive-rollout-and-release-checks) owns verification.
+[v1.1.0](releases/v1.1.0.md) is the messaging release. v1.2 has an agreed direction. Later milestones remain proposals. The [project specification](../PROJECT_SPEC.md#planned-milestones) owns scope and the [engineering strategy](../ENGINEERING_STRATEGY.md#8-progressive-rollout-and-release-checks) owns verification.
 
 | Target | Question a tester should be able to answer |
 | --- | --- |
@@ -44,7 +44,7 @@ These improvements have no scheduled release.
 
 ## v1.1 Asynchronous messaging
 
-**Progress.** The [isolated Rust listener](../experiments/amqp/README.md) matched the RabbitMQ reference trace with Python and .NET clients. Instance-owned queues and workflow integration are still pending.
+**Delivered.** The [embedded broker](messaging.md) matched the RabbitMQ reference trace with Python and .NET clients. See the [reporting example](../examples/reporting-messaging.yaml).
 
 **Agreed direction.** Embed an optional AMQP 0-9-1 broker in BIS. An existing client using the tested subset should need only connection settings changed. Support both inbound submissions and outbound receipts. Keep HTTP-only runs unchanged. Expand compatibility as real client tests demonstrate a need. See the [design and staged acceptance plan](v1.1-design.md).
 

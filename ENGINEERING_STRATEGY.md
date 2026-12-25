@@ -69,7 +69,7 @@ Introduce controlled dependencies as they become relevant:
 | Time | System clock or configured simulation clock | Manually advanced clock with a known starting point |
 | Generated identifiers and randomness | Defined runtime generation | Explicitly controlled sequence or seeded generator |
 | HTTP and webhooks | Actual requests and outbound delivery | Controlled input events and recorded or simulated delivery results |
-| Messaging (planned) | AMQP connections, channels and deliveries | Ordered publish, credit, acknowledgement, disconnect, clock and recovery inputs with recorded effects |
+| Messaging | AMQP connections, channels and deliveries | Ordered publish, credit, acknowledgement, disconnect, clock and recovery inputs with recorded effects |
 | Scheduling | Runtime execution of due actions | Defined event order, including ties at the same timestamp |
 | Storage | Instance-owned runtime storage | Known starting contents and inspectable resulting state |
 
@@ -165,7 +165,7 @@ Do not weaken an existing test solely to make a new implementation pass. If expe
 
 ## 8. Progressive rollout and release checks
 
-The [release plan](PROJECT_SPEC.md#7-incremental-release-plan) defines product scope. The checks below apply as each capability enters its milestone. Rows from v1.1 onward describe planned verification.
+The [release plan](PROJECT_SPEC.md#7-incremental-release-plan) defines product scope. The checks below apply as each capability enters its milestone. Rows from v1.2 onward describe planned verification.
 
 | Milestone | Verification focus |
 |---|---|

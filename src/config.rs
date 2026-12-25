@@ -46,6 +46,8 @@ struct File {
     #[serde(default, deserialize_with = "present")]
     workflow: Option<crate::workflow::Definition>,
     #[serde(default, deserialize_with = "present")]
+    messaging: Option<crate::messaging::Config>,
+    #[serde(default, deserialize_with = "present")]
     contract: Option<Value>,
     #[serde(default)]
     validate_responses: bool,
@@ -400,9 +402,16 @@ pub fn load_with_contract(
 ) -> Result<Scenario, String> {
     // Resolve YAML scalar types before typed deserialization to avoid string/number coercion.
     let value = parse(text)?;
-    check_shape(&value, "scenario", value["schema_version"] == 3)?;
+    check_shape(
+        &value,
+        "scenario",
+        value["schema_version"] == 3 || value["schema_version"] == 4,
+    )?;
     let file: File = serde_path_to_error::deserialize(value).map_err(|e| e.to_string())?;
-    if file.schema_version != 3 && file.workflow.is_some() {
+    if (file.schema_version == 4) != file.messaging.is_some() {
+        return Err("messaging is required exclusively for schema 4".into());
+    }
+    if file.schema_version < 3 && file.workflow.is_some() {
         return Err("workflow requires schema 3".into());
     }
     let initial = match (file.schema_version, file.initial_data) {
@@ -414,16 +423,31 @@ pub fn load_with_contract(
                 "schema_version 2 requires initial_data (use {} for no collections)".into(),
             );
         }
-        (3, Some(data)) => {
+        (3 | 4, Some(data)) => {
             let mut records = Records::new(data)?;
             records.flow = Some(crate::workflow::Flow::new(
-                file.workflow.ok_or("schema 3 requires workflow")?,
+                file.workflow.ok_or(if file.schema_version == 4 {
+                    "schema 4 requires workflow"
+                } else {
+                    "schema 3 requires workflow"
+                })?,
                 &records,
             )?);
+            if let Some(config) = file.messaging {
+                config.install(&mut records)?;
+            }
+            if let Some(flow) = &records.flow {
+                for event in flow.definition.events.values() {
+                    if let Some(p) = &event.publish {
+                        p.validate_event(&records)?;
+                    }
+                }
+            }
             Some(records)
         }
+        (4, None) => return Err("schema 4 requires initial_data".into()),
         (3, None) => return Err("schema 3 requires initial_data".into()),
-        _ => return Err("schema_version must be 1, 2 or 3".into()),
+        _ => return Err("schema_version must be 1, 2, 3 or 4".into()),
     };
     let source = match external {
         Some(text) => Some(parse(text).map_err(|e| format!("OpenAPI: {e}"))?),

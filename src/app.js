@@ -130,7 +130,78 @@ function showSnapshot(snapshot) {
   options("event", Object.keys(manual_events).sort(), previous("event"));
   showTargets(previous("target"));
   showHistory(history);
+  showMessages(snapshot.messages, readOnly);
 }
+
+function command(action) {
+  return mutate("/messages", "POST", { generation: current.summary.generation, command: action });
+}
+
+function showMessages(data, readOnly) {
+  el("messaging").hidden = !data;
+  if (!data) return;
+  const queues = Object.keys(data.queues);
+  options("queue", queues, el("queue").value);
+  el("queue-result").textContent = "";
+  el("topology").textContent = queues.length + " queues · " + data.copies.length +
+    " copies · " + data.max_attempts + " attempts per copy · " + data.retry_ms + " ms retry delay";
+  el("topology-editor").hidden = !!readOnly;
+  el("bindings").textContent = JSON.stringify(data.bindings, null, 2);
+  const control = (parent, title, action) => {
+    if (readOnly) return;
+    const button = node("button", title);
+    button.onclick = action;
+    parent.append(button);
+  };
+  el("consumers").replaceChildren(...data.consumers.map(c => {
+    const row = node("p", c.queue + " · session " + c.session + " ");
+    control(row, "Disconnect", () => {
+      if (confirm("Disconnect session " + c.session + " and requeue all its unacknowledged deliveries?"))
+        command({ disconnect: { session: c.session } });
+    });
+    return row;
+  }));
+  el("copies").replaceChildren(...data.copies.map(m => {
+    const item = node("details", "");
+    item.append(node("summary", m.queue + " · #" + m.id + " · " + m.state + " · attempt " + m.attempt),
+      node("pre", JSON.stringify(m, null, 2)));
+    const apply = action => command({ copy: { id: m.id, attempt: m.attempt, action } });
+    control(item, "Duplicate", () => apply("duplicate"));
+    if (m.attempt < data.max_attempts) control(item, "Redeliver", () => {
+      if (!m.session || confirm("Disconnect session " + m.session + " and requeue all its outstanding deliveries?")) apply("redeliver");
+    });
+    if (!m.session && m.state !== "dead") control(item, "Delay", () => {
+      const ms = Number(prompt("Delay in simulation milliseconds", "1000"));
+      if (Number.isSafeInteger(ms) && ms > 0) apply({ delay: { ms } });
+    });
+    if (!m.session) control(item, "Drop", () => {
+      if (confirm("Drop copy #" + m.id + "?")) apply("drop");
+    });
+    return item;
+  }));
+}
+
+el("topology-form").onsubmit = event => {
+  event.preventDefault();
+  const op = el("topology-op").value;
+  const queue = el("queue-name").value, exchange = el("exchange-name").value;
+  const durable = el("durable").checked;
+  if (op === "queue") return command({ queue: { name: queue, definition: { durable } } });
+  if (op === "exchange") return command({ exchange: { name: exchange, definition: { durable, type: el("exchange-type").value } } });
+  command({ [op]: { binding: { exchange, queue, key: el("routing-key").value } } });
+};
+
+el("message-check").onsubmit = async event => {
+  event.preventDefault();
+  const snapshot = current;
+  try {
+    const result = await request("/" + snapshot.summary.id + "/verify-messages", "POST", {
+      generation: snapshot.summary.generation, queue: el("queue").value,
+      state: el("queue-state").value, count: el("queue-count").valueAsNumber
+    });
+    if (current === snapshot) el("queue-result").textContent = (result.passed ? "Passed" : "Failed") + " · observed " + result.actual;
+  } catch (error) { message(error.message, true); }
+};
 
 function message(text, error = false) {
   el("notice").textContent = text;

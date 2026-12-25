@@ -7,7 +7,7 @@ var factory = new ConnectionFactory
 {
     HostName = "127.0.0.1",
     Port = int.Parse(Environment.GetEnvironmentVariable("PROBE_PORT")!),
-    VirtualHost = "proof",
+    VirtualHost = Environment.GetEnvironmentVariable("PROBE_VHOST") ?? "proof",
     UserName = "bis",
     Password = Environment.GetEnvironmentVariable("PROBE_PASSWORD")!,
     RequestedHeartbeat = TimeSpan.Zero,

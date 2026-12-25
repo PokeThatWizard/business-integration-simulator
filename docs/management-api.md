@@ -1,10 +1,12 @@
 # Management API v1
 
-Start `bis` with [schema 2](configuration.md#schema-2) or [schema 3](configuration.md#schema-3) to enable this API. The startup file supplies the default scenario. A new workspace starts with no instances. Without [shared mode](shared.md#account-policy) the API has no authentication. See [workspaces](workspace.md) for optional persistence and the scenario catalog. Use only in trusted local or isolated CI environments. In default local mode anyone with network access can manage instances.
+Start `bis` with [schema 2](configuration.md#schema-2) [schema 3](configuration.md#schema-3) or [schema 4](messaging.md) to enable this API. The startup file supplies the default scenario. A new workspace starts with no instances. Without [shared mode](shared.md#account-policy) the API has no authentication. See [workspaces](workspace.md) for optional persistence and the scenario catalog. Use only in trusted local or isolated CI environments. In default local mode anyone with network access can manage instances.
 
 For stable behavior and upgrades see the [1.x compatibility policy](compatibility.md). With `--metrics`, `GET /admin/v1/metrics` returns [aggregate metrics](operations.md#diagnostics) in Prometheus text format. Shared mode requires an administrator key.
 
 ## Operations
+
+Schema 4 adds [message inspection, controls and queue verification](messaging.md#inspect-and-control) at the instance paths `/messages` and `/verify-messages`. Dashboard snapshots include the message view.
 
 | Request | Successful result |
 | --- | --- |

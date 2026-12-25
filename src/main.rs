@@ -14,7 +14,7 @@ use std::{
 #[derive(Parser)]
 #[command(name = "bis", version, about)]
 struct Args {
-    /// Path to a schema 1, 2 or 3 YAML scenario
+    /// Path to a schema 1, 2, 3 or 4 YAML scenario
     #[arg(
         long,
         required_unless_present_any = ["import_openapi","generate_key","init_shared"],
@@ -81,6 +81,9 @@ struct Args {
     /// Enable scenario management including outbound callbacks from saved definitions
     #[arg(long, conflicts_with = "import_openapi")]
     catalog_webhooks: bool,
+    /// Enable AMQP 0-9-1 on 127.0.0.1 (0 chooses a free port). Set BIS_AMQP_PASSWORD locally.
+    #[arg(long,requires="config",conflicts_with_all=["update_openapi","backup_to","restore_to"])]
+    amqp_port: Option<u16>,
     /// IPv4 listen address. Use 0.0.0.0 inside a container for port forwarding.
     #[arg(long, default_value_t = Ipv4Addr::LOCALHOST)]
     bind: Ipv4Addr,
@@ -160,6 +163,14 @@ async fn run(args: Args) -> Result<(), String> {
         println!("Valid configuration: {path}");
         return Ok(());
     }
+    let password = if args.amqp_port.is_some() && options.shared.is_none() {
+        Some(
+            std::env::var("BIS_AMQP_PASSWORD")
+                .map_err(|_| "set BIS_AMQP_PASSWORD to enable local AMQP")?,
+        )
+    } else {
+        None
+    };
     let workspace = Workspace::open(&text, external.as_deref(), args.strict, options)
         .and_then(|workspace| workspace.with_diagnostics(args.metrics, args.json_logs))
         .map_err(|e| format!("{path}: {e}"))?;
@@ -172,7 +183,17 @@ async fn run(args: Args) -> Result<(), String> {
         .await
         .map_err(|e| format!("cannot bind {bind}: {e}"))?;
     let address = listener.local_addr().map_err(|e| e.to_string())?;
-    let router = workspace.into_router()?;
+    let router = if let Some(port) = args.amqp_port {
+        let broker = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port))
+            .await
+            .map_err(|e| format!("cannot bind AMQP: {e}"))?;
+        let addr = broker.local_addr().map_err(|e| e.to_string())?;
+        let router = workspace.into_router_with_amqp(broker, password)?;
+        println!("AMQP listening on {addr}");
+        router
+    } else {
+        workspace.into_router()?
+    };
     println!("Listening on http://{address}");
     let (begin, drain) = tokio::sync::oneshot::channel();
     let serving = axum::serve(listener, router)

@@ -2,6 +2,8 @@
 
 Use the [receipt retry scenario](../examples/resilience.yaml) to reproduce a lost acknowledgement, a delayed retry and two failed polls. The example uses a single synthetic report with reference `1`. Its retry rule always returns that reference. It does not implement a general idempotency service.
 
+For a schema 4 queue assertion, use the [message verification endpoint](messaging.md#inspect-and-control). AMQP observations share the instance sequence but are excluded from HTTP expectations. Queue counts describe the current snapshot.
+
 ## Replay the example
 
 From a clean source checkout use `cargo run --locked -- --config examples/resilience.yaml --dashboard`. With a downloaded binary use `./bis --config examples/resilience.yaml --dashboard` or `.\bis.exe` on Windows. The same template is available as **Receipt retries** in the [designer](http://127.0.0.1:8080/dashboard/designer). For Docker use the following command and run the client from a folder containing [examples/verify.json](../examples/verify.json).

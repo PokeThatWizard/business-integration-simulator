@@ -103,6 +103,7 @@ impl Workspace {
             destinations: shared.as_ref().map(|s| s.destinations.clone()),
             strict,
             webhooks: options.catalog_webhooks,
+            database: options.database.is_some(),
         };
         policy.check(&scenario)?;
         let (mut instances, catalog) = if let Some(path) = options.database.filter(|_| !offline) {
@@ -137,6 +138,34 @@ impl Workspace {
 
     /// Call after binding, inside the Tokio runtime.
     pub fn into_router(self) -> Result<Router, String> {
+        self.router(None)
+    }
+    pub fn into_router_with_amqp(
+        self,
+        listener: tokio::net::TcpListener,
+        password: Option<String>,
+    ) -> Result<Router, String> {
+        if !listener
+            .local_addr()
+            .map_err(|e| e.to_string())?
+            .ip()
+            .is_loopback()
+        {
+            return Err("AMQP requires a loopback listener".into());
+        }
+        if self.0.shared.is_none()
+            && !password
+                .as_ref()
+                .is_some_and(|p| (16..=128).contains(&p.len()) && !p.contains('\0'))
+        {
+            return Err("supply a 16–128 byte BIS_AMQP_PASSWORD".into());
+        }
+        self.router(Some((listener, password)))
+    }
+    fn router(
+        self,
+        amqp: Option<(tokio::net::TcpListener, Option<String>)>,
+    ) -> Result<Router, String> {
         let runtime = Arc::new(self.0);
         if runtime.shared.is_some() {
             runtime
@@ -155,20 +184,32 @@ impl Workspace {
             });
         }
         runtime.instances.resume()?;
-        Ok(Router::new().fallback(dispatch).with_state(runtime))
+        let router = Router::new().fallback(dispatch).with_state(runtime.clone());
+        if let Some((listener, password)) = amqp {
+            let (stop, cancelled) = tokio::sync::watch::channel(());
+            tokio::spawn(crate::amqp::listen(
+                listener,
+                Arc::downgrade(&runtime),
+                password,
+                cancelled,
+            ));
+            // The final router drop stops accepts and all sessions, including idle clients.
+            return Ok(router.layer(axum::Extension(stop)));
+        }
+        Ok(router)
     }
 }
 
 const MAX_DELAYS: usize = 64;
 
-struct Runtime {
-    shared: Option<Shared>,
+pub(crate) struct Runtime {
+    pub(crate) shared: Option<Shared>,
     delays: tokio::sync::Semaphore,
     catalog: Catalog,
     policy: Policy,
     enable_catalog: bool,
     scenario: Scenario,
-    instances: Registry,
+    pub(crate) instances: Registry,
     dashboard: bool,
     design_slots: Arc<tokio::sync::Semaphore>,
 }
@@ -195,6 +236,7 @@ fn router(scenario: Scenario, dashboard: bool) -> Router {
             policy: Policy {
                 strict: scenario.contract.as_ref().is_some_and(|c| c.strict),
                 webhooks: false,
+                database: false,
                 destinations: None,
             },
             enable_catalog: dashboard,
@@ -392,6 +434,30 @@ fn admin(
         }
     } else if path == "session" && method == "GET" && body.is_empty() {
         return json(ok, serde_json::json!({"shared":false}));
+    }
+    if let (Some("instances"), Some(id), Some("verify-messages")) = resource {
+        if method != "POST" {
+            return Ok(wrong_method("POST"));
+        }
+        let input: crate::messaging::Expectation = serde_json::from_slice(body)
+            .map_err(|_| Failure(400, "invalid_message_expectation"))?;
+        return json(ok, input.check(&registry.messages(parse_id(id)?, None)?)?);
+    }
+    if let (Some("instances"), Some(id), Some("messages")) = resource {
+        let control = match method {
+            "GET" if body.is_empty() => None,
+            "POST" => Some(
+                serde_json::from_slice(body)
+                    .map_err(|_| Failure(400, "invalid_message_control"))?,
+            ),
+            "GET" => return Err(Failure(400, "unexpected_body")),
+            _ => return Ok(wrong_method("GET, POST")),
+        };
+        return Ok((
+            [(header::CACHE_CONTROL, "no-store")],
+            json(ok, registry.messages(parse_id(id)?, control)?)?,
+        )
+            .into_response());
     }
     if let (Some("instances"), Some(id), Some("verify")) = resource {
         if method != "POST" {
@@ -858,7 +924,7 @@ fn audit_target(path: &str, method: &str) -> (&'static str, Option<u64>) {
     let id = parts.next().and_then(|s| s.parse().ok());
     let operation = match (resource, parts.next(), method) {
         (Some("instances"), Some("access"), _) => "share",
-        (Some("instances"), Some("controls"), _) => "control",
+        (Some("instances"), Some("controls" | "messages"), _) => "control",
         (Some("instances"), Some("reset"), _) => "reset",
         (Some("instances"), Some("redeliver"), _) => "redeliver",
         (Some("instances"), Some("interactions"), "DELETE") => "clear",
@@ -884,7 +950,8 @@ fn authorize(runtime: &Runtime, user: &User, path: &str, method: &str) -> Result
     if let Some(prefix) = admin.strip_prefix("instances/") {
         let mut parts = prefix.split('/');
         let id = parse_id(parts.next().unwrap_or_default())?;
-        let read = method == "GET" || (method == "POST" && parts.next() == Some("verify"));
+        let read = method == "GET"
+            || (method == "POST" && matches!(parts.next(), Some("verify" | "verify-messages")));
         return runtime.instances.authorize(id, user, !read);
     }
     match (admin, method) {

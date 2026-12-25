@@ -71,6 +71,7 @@ def check(trace):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--only", choices=["reference", "candidate"])
+    parser.add_argument("--bis", type=Path, help="exercise the actual BIS executable instead of the standalone proof")
     args = parser.parse_args()
     try:
         check(EXPECTED.replace("trade-42", "wrong", 1))
@@ -84,6 +85,14 @@ def main():
                 continue
             env = dict(os.environ, PROBE_PASSWORD=secrets.token_hex(24))
             print(name, server.__name__, flush=True)
+            if args.bis and server is candidate:
+                from application import simulator
+                with simulator(args.bis, env["PROBE_PASSWORD"]) as app:
+                    instance = app.request("/admin/v1/instances", {})["id"]
+                    trace = subprocess.check_output(client, env=dict(env, PROBE_PORT=str(app.port), PROBE_VHOST=str(instance)), text=True, timeout=25).strip()
+                    print(trace, flush=True)
+                    check(trace)
+                continue
             with server(env) as port:
                 trace = subprocess.check_output(
                     client, env=dict(env, PROBE_PORT=port), text=True, timeout=25,

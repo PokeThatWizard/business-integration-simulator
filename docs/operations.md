@@ -1,5 +1,9 @@
 # Operating BIS
 
+## Local messaging
+
+See [AMQP connection settings](messaging.md#connection-settings) for loopback credentials and container isolation. Shut down consumers before stopping the server. HTTP drain does not wait for AMQP acknowledgements. Recoverable unsettled deliveries can repeat on reconnect. Use a protected SQLite volume for durable queues.
+
 ## Offline commands
 
 Run `bis --help` for option syntax. Offline commands never bind a listener or start workers.
