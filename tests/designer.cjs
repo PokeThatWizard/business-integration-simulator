@@ -58,8 +58,16 @@ module.exports = async function designer(browser, origin, binary) {
     await page.goto(origin + "/dashboard");
     await click(".designer-link");
     await page.waitForSelector("#templates button");
-    assert.equal(await page.locator("#templates button").count(), 8);
+    assert.equal(await page.locator("#templates button").count(), 9);
     if (process.env.BIS_DESIGN) await page.screenshot({path: process.env.BIS_DESIGN + "-start.png"});
+    await page.getByText("Reporting with messaging", { exact: true }).click();
+    await click("#workflow");
+    await button("technical");
+    await page.waitForSelector("#panel textarea");
+    const exported = JSON.parse(await save("#export"));
+    assert.equal(exported.messaging.handlers.length, 2);
+    assert.equal(exported.workflow.events.technical.publish.exchange, "receipts");
+    await click("#library");
     await page.getByText("Regulatory reporting", { exact: true }).click();
     await page.fill("#name", "receipt-demo");
     await button("hold");

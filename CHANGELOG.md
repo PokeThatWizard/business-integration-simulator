@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## [1.1.0](docs/releases/v1.1.0.md) — 2026-12-25
+
+- Added [schema 4 and an optional local AMQP 0-9-1 broker](docs/messaging.md). Share workflows across HTTP, incoming JSON messages and outgoing receipts. Inspect delivery attempts, inject faults and check queue state in the dashboard or API.
+- Added deterministic direct and fanout routing, competing consumers, per-copy settlement, retry limits and SQLite recovery of persistent messages on durable queues. Added a designer template and a [runnable client](examples/messaging.py). Existing HTTP startup stays unchanged.
+
+- Recorded the [v1.2 business rule scope](docs/v1.2-design.md#agreed-scope) and [v1.1 design considerations](docs/v1.1-design.md#preparing-for-v12). Structured YAML expressions, decimal arithmetic and bounded searches are planned. Custom scripting is deferred.
+- Added the [v1.1 native AMQP experiment](experiments/amqp/README.md). Pika and RabbitMQ.Client matched a pinned RabbitMQ trace for publisher confirms, redelivery, requeue, settlement and a declaration conflict. Repeated the same client traces against the release executable.
 - Moved the active [AI roadmap](https://github.com/PokeThatWizard/bis-agent-skills/blob/main/docs/roadmap.md) to BIS Agent Skills. The [original studies](docs/ai-roadmap.md#historical-studies-in-bis) and Rust Engineer tooling remain in BIS.
 - Added the [Meadow Print authoring trial](https://github.com/PokeThatWizard/business-integration-simulator/blob/a27507ccefbb1be6238b02218857a92119a60997/experiments/ai-01-1/README.md), its reusable proofing simulation and independent checks. Six requirements passed and one retry policy remains open.
 - Adopted [reproducibility requirements for agent-authored scenarios](ENGINEERING_STRATEGY.md#agent-authored-scenarios) and prioritized [autonomous setup from business requirements and OpenAPI](docs/ai-01-1.md) on the independent AI roadmap.

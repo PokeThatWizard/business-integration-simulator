@@ -15,6 +15,8 @@ const TIMEOUT: Duration = Duration::from_secs(10);
 #[path = "support/managed.rs"]
 mod managed;
 
+#[path = "support/messaging.rs"]
+mod messaging;
 #[path = "support/workflow.rs"]
 mod workflow;
 

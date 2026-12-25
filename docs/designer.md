@@ -1,8 +1,10 @@
 # Scenario designer
 
-Run the [dashboard](../README.md#try-the-dashboard) with a schema 2 or 3 file and `--dashboard`. Open **Scenario designer** or visit [the designer](http://127.0.0.1:8080/dashboard/designer). Use a current Edge or Chrome browser with JSON source access and `JSON.rawJSON`. All assets are embedded. No JavaScript installation or internet connection is needed at runtime.
+Run the [dashboard](../README.md#try-the-dashboard) with a schema 2, 3 or 4 file and `--dashboard`. Open **Scenario designer** or visit [the designer](http://127.0.0.1:8080/dashboard/designer). Use a current Edge or Chrome browser with JSON source access and `JSON.rawJSON`. All assets are embedded. No JavaScript installation or internet connection is needed at runtime.
 
 ## Choose a starting point
+
+- **Reporting with messaging** starts a [schema 4 scenario](messaging.md). Under Workflow, edit the JSON for queues, exchanges, bindings and handlers or the selected event's publication. Export and validate the draft before starting an AMQP client. The operator sets credentials and the listener separately.
 
 - **New scenario** creates a minimal editable endpoint in the selected schema. Choose the schema before creating a draft. There is no automatic conversion between schemas.
 - **Open YAML or JSON** reads one valid scenario. **Import OpenAPI** uses the [same subset and importer as the CLI](openapi.md). Generated rules and the embedded request contract are independently editable.

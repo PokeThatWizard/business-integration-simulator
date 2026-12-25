@@ -1,6 +1,6 @@
 # Shared workspaces
 
-Use one BIS process with synthetic data. Shared mode is opt-in for schema 2 or 3. It protects the management API and simulated requests. The [authentication scenario](../examples/authentication.yaml) separately exercises your client's handling of test credentials. You can run that scenario locally without enabling shared access.
+Use one BIS process with synthetic data. Shared mode is opt-in for schema 2, 3 or 4. See [AMQP access](messaging.md#connection-settings) for the loopback listener. It protects the management API and simulated requests. The [authentication scenario](../examples/authentication.yaml) separately exercises your client's handling of test credentials. You can run that scenario locally without enabling shared access.
 
 Review the [deployment checklist](operations.md#deployment-checklist) before enabling remote access. The optional [metrics endpoint](operations.md#diagnostics) requires an administrator key in shared mode.
 

@@ -33,6 +33,7 @@ pub(crate) type Collections = BTreeMap<String, BTreeMap<String, RecordText>>;
 #[derive(Clone, Default)]
 pub(crate) struct Records {
     pub flow: Option<crate::workflow::Flow>,
+    pub broker: Option<Box<crate::messaging::Broker>>,
     collections: BTreeMap<String, Collection>,
     pub count: usize,
     bytes: usize,
@@ -57,6 +58,8 @@ pub(crate) struct Checkpoint {
     collections: BTreeMap<String, BTreeMap<String, String>>,
     sequence: u64,
     flow: Option<crate::workflow::Checkpoint>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    messaging: Option<crate::messaging::State>,
 }
 
 impl Records {
@@ -74,6 +77,7 @@ impl Records {
             collections,
             sequence: self.sequence,
             flow: self.flow.as_ref().map(|f| f.checkpoint()),
+            messaging: self.broker.as_ref().map(|b| b.checkpoint()),
         })
     }
 
@@ -84,12 +88,18 @@ impl Records {
         let mut data = Records {
             sequence: saved.sequence,
             flow: self.flow.clone(),
+            broker: self.broker.clone(),
             ..Records::default()
         };
         match (&mut data.flow, saved.flow) {
             (Some(flow), Some(state)) => flow.restore(state, routes)?,
             (None, None) => {}
             _ => return Err("incompatible stored workflow".into()),
+        }
+        match (&mut data.broker, saved.messaging) {
+            (Some(b), Some(s)) => b.restore(s, data.flow.as_ref().map_or(0, |f| f.now))?,
+            (None, None) => {}
+            _ => return Err("incompatible messaging state".into()),
         }
         for (name, items) in saved.collections {
             data.collections.insert(name.clone(), Collection::new());
@@ -209,6 +219,7 @@ pub(crate) enum Action {
         key: String,
         after_ms: u64,
     },
+    Publish(crate::messaging::Publication),
     Respond(ResponseDef),
 }
 
@@ -225,6 +236,7 @@ pub(crate) enum Program {
 struct Scope<'a> {
     initial: &'a Records,
     capture: &'a [&'a str],
+    message: bool,
     vars: BTreeSet<String>,
     needs_body: bool,
 }
@@ -244,7 +256,8 @@ impl Scope<'_> {
         }
         match s {
             _ if path_name(s).is_some_and(|k| self.capture.contains(&k)) => Ok(()),
-            "${request.body}" => {
+            "${message.body}" | "${message.correlation_id}" if self.message => Ok(()),
+            "${request.body}" if !self.message => {
                 self.needs_body = true;
                 Ok(())
             }
@@ -320,6 +333,12 @@ impl Scope<'_> {
                 }
                 self.record(&def.collection, key)
             }
+            Action::Publish(p) if !self.message => {
+                p.validate(self.initial)?;
+                self.reference(&p.correlation_id)?;
+                self.template(&p.json)
+            }
+            Action::Publish(_) => Err("handlers cannot publish synchronously".into()),
             Action::Respond(_) => Err("respond must occur exactly once, last".into()),
         }
     }
@@ -334,6 +353,31 @@ fn variable(s: &str) -> Option<&str> {
 }
 
 impl Program {
+    pub fn handler(steps: Vec<Action>, initial: &Records) -> Result<Self, String> {
+        if !(1..=MAX_ACTIONS).contains(&steps.len()) {
+            return Err("handler requires 1–16 actions".into());
+        }
+        let mut scope = Scope {
+            message: true,
+            initial,
+            capture: &[],
+            vars: BTreeSet::new(),
+            needs_body: true,
+        };
+        for step in &steps {
+            scope.step(step)?;
+        }
+        Ok(Self::Managed {
+            steps,
+            response: ResponseDef {
+                status: 204,
+                delay_ms: 0,
+                fault: None,
+                json: None,
+            },
+            needs_body: true,
+        })
+    }
     pub fn compile(
         mut actions: Vec<Action>,
         initial: Option<&Records>,
@@ -355,6 +399,7 @@ impl Program {
                 .map_err(|e| format!("actions[0].respond.{e}"));
         };
         let mut scope = Scope {
+            message: false,
             initial,
             capture,
             vars: BTreeSet::new(),
@@ -401,6 +446,15 @@ impl Program {
         path: &crate::engine::Fields,
         body: Option<&Value>,
     ) -> Result<Reply, Failure> {
+        self.run(records, path, body, None)
+    }
+    pub fn run(
+        &self,
+        records: Option<&mut Records>,
+        path: &crate::engine::Fields,
+        body: Option<&Value>,
+        correlation: Option<&Value>,
+    ) -> Result<Reply, Failure> {
         let (steps, response) = match self {
             Self::Static(reply) => return Ok(reply.clone()),
             Self::Managed {
@@ -410,6 +464,7 @@ impl Program {
         let records = records.ok_or(Failure(500, "invalid_program"))?;
         let mut retrieval_budget = MAX_STORAGE;
         let mut bindings = Bindings {
+            correlation,
             path,
             body,
             vars: BTreeMap::new(),
@@ -420,7 +475,10 @@ impl Program {
             .any(|a| {
                 matches!(
                     a,
-                    Action::Store { .. } | Action::GenerateId { .. } | Action::Schedule { .. }
+                    Action::Publish(_)
+                        | Action::Store { .. }
+                        | Action::GenerateId { .. }
+                        | Action::Schedule { .. }
                 )
             })
             .then(|| records.clone());
@@ -478,6 +536,10 @@ impl Program {
                         .ok_or(Failure(500, "invalid_program"))?
                         .schedule(event, bindings.key(key)?, *after_ms)?;
                 }
+                Action::Publish(p) => {
+                    let correlation = bindings.string(&p.correlation_id)?;
+                    p.send(state, bindings.render(&p.json)?, correlation)?;
+                }
                 Action::Respond(_) => return Err(Failure(500, "invalid_program")),
             }
         }
@@ -499,6 +561,7 @@ impl Program {
 }
 
 struct Bindings<'a> {
+    correlation: Option<&'a Value>,
     path: &'a crate::engine::Fields,
     body: Option<&'a Value>,
     vars: BTreeMap<&'a str, Value>,
@@ -506,7 +569,22 @@ struct Bindings<'a> {
 
 impl Bindings<'_> {
     fn lookup(&self, s: &str) -> Result<&Value, Failure> {
-        if s == "${request.body}" {
+        if s == "${event.key}" {
+            return self.body.ok_or(INVALID);
+        }
+        if let Some(name) = s
+            .strip_prefix("${record.")
+            .and_then(|v| v.strip_suffix('}'))
+        {
+            return self
+                .vars
+                .get(name)
+                .ok_or(Failure(422, "missing_event_field"));
+        }
+        if s == "${message.correlation_id}" {
+            return self.correlation.ok_or(INVALID);
+        }
+        if s == "${request.body}" || s == "${message.body}" {
             return self.body.ok_or(Failure(400, "missing_json"));
         }
         variable(s)
@@ -514,6 +592,15 @@ impl Bindings<'_> {
             .ok_or(INVALID)
     }
 
+    fn string(&self, s: &str) -> Result<String, Failure> {
+        if !s.starts_with("${") {
+            return Ok(s.into());
+        }
+        if path_name(s).is_some() {
+            return self.key(s);
+        }
+        self.lookup(s)?.as_str().map(str::to_owned).ok_or(INVALID)
+    }
     fn key(&self, s: &str) -> Result<String, Failure> {
         let value = match s {
             _ if let Some(name) = path_name(s) => self.path.get(name).ok_or(INVALID)?.as_str(),
@@ -565,6 +652,31 @@ impl Bindings<'_> {
         }
         Ok(())
     }
+}
+
+pub fn publish_event(
+    p: &crate::messaging::Publication,
+    key: &str,
+    value: &Value,
+    data: &mut Records,
+) -> Result<(), Failure> {
+    let key = Value::String(key.into());
+    let fields = value.as_object().ok_or(INVALID)?;
+    let vars = fields
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.clone()))
+        .collect();
+    let bindings = Bindings {
+        path: &Default::default(),
+        body: Some(&key),
+        vars,
+        correlation: None,
+    };
+    p.send(
+        data,
+        bindings.render(&p.json)?,
+        bindings.string(&p.correlation_id)?,
+    )
 }
 
 #[cfg(test)]

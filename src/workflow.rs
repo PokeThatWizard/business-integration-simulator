@@ -36,6 +36,8 @@ pub(crate) struct Event {
     pub manual: bool,
     #[serde(default, deserialize_with = "present")]
     pub webhook: Option<Target>,
+    #[serde(default, deserialize_with = "present")]
+    pub publish: Option<crate::messaging::Publication>,
 }
 
 #[derive(Deserialize, Debug, PartialEq)]
@@ -248,7 +250,15 @@ pub(crate) fn apply(event: &Event, key: &str, records: &mut Records) -> Result<(
     }
     fields.extend(event.set.clone());
     let bytes = serde_json::to_vec(&value).map_err(|_| Failure(422, "expanded_json_limit"))?;
-    records.store(&event.collection, key.to_owned(), bytes)
+    if let Some(p) = &event.publish {
+        let mut staged = records.clone();
+        staged.store(&event.collection, key.to_owned(), bytes)?;
+        crate::actions::publish_event(p, key, &value, &mut staged)?;
+        *records = staged;
+        Ok(())
+    } else {
+        records.store(&event.collection, key.to_owned(), bytes)
+    }
 }
 #[cfg(test)]
 mod tests {

@@ -14,6 +14,10 @@ Version 1.0 establishes the following public contracts. During 1.x, minor releas
 
 Dashboard markup, CSS selectors, generated sample formatting, log text and benchmark timings are outside the compatibility promise. The [v1.0 acceptance cases](v1.0-design.md) and [upgrade fixture](../tests/fixtures/v0.9-workspace.sql) anchor these commitments.
 
+## Upgrade to v1.1
+
+Keep existing inputs and commands. Schema 4 adds [messaging](messaging.md) explicitly and the CLI opens no new port by default. Existing format 1 workspaces remain readable. Message checkpoints are additive. Preserve the pre-upgrade file and original definitions for rollback, particularly before launching a schema 4 catalog entry. Use the same offline procedure below for v1.0 or v0.9.
+
 ## Upgrade a v0.9 reporting database
 
 For a disposable or in-memory run, keep the same configuration and launch command. For SQLite, stop the old process cleanly and retain its binary, database and original files. Use the new executable from a directory where the following paths are valid. Use `.\bis.exe` on Windows.

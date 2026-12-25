@@ -1,12 +1,12 @@
 # Roadmap from v1.0 onward
 
-[v1.0.0](releases/v1.0.0.md) is the stable baseline. **Subsequent versions are proposals.** The [project specification](../PROJECT_SPEC.md#planned-milestones) owns scope and the [engineering strategy](../ENGINEERING_STRATEGY.md#8-progressive-rollout-and-release-checks) owns verification. This document records why each proposal might be useful and how we could decide whether to ship it.
+[v1.1.0](releases/v1.1.0.md) is the messaging release. v1.2 has an agreed direction. Later milestones remain proposals. The [project specification](../PROJECT_SPEC.md#planned-milestones) owns scope and the [engineering strategy](../ENGINEERING_STRATEGY.md#8-progressive-rollout-and-release-checks) owns verification.
 
 | Target | Question a tester should be able to answer |
 | --- | --- |
 | [v1.0](#v10-stable-release) | Can I upgrade the simulator and trust my existing tests? |
 | [v1.1](#v11-asynchronous-messaging) | Does my consumer handle a missing, repeated or late receipt? |
-| [v1.2](#v12-expressions-and-bounded-scripting) | Can I calculate the expected outcome from the submitted data? |
+| [v1.2](#v12-data-driven-business-rules) | Can I calculate the expected outcome from the submitted data? |
 | [v1.3](#v13-custom-extensions-and-plugins) | Can my team reuse a specialized transformation across scenarios? |
 | [v1.4](#v14-additional-protocols) | Can a second client use its native protocol against the same simulation? |
 | [v1.5+](#v15-distributed-deployment) | Can a test survive the loss of the process that owns its instance? |
@@ -44,23 +44,25 @@ These improvements have no scheduled release.
 
 ## v1.1 Asynchronous messaging
 
-**Proposed first step.** Choose one protocol from a real client requirement. Start with HTTP submission and receipt delivery through a queue. Add inbound message submission only if the reference client needs it. Keep the existing HTTP-only workflow runnable without a broker.
+**Delivered.** The [embedded broker](messaging.md) matched the RabbitMQ reference trace with Python and .NET clients. See the [reporting example](../examples/reporting-messaging.yaml).
 
-**Reporting case.** A consumer processes the technical receipt but loses its acknowledgement. Redeliver that same receipt with a stable identity and a distinct attempt count. Then deliver the validation receipt. The tester can distinguish a repeated delivery from a second business event.
+**Agreed direction.** Embed an optional AMQP 0-9-1 broker in BIS. An existing client using the tested subset should need only connection settings changed. Support both inbound submissions and outbound receipts. Keep HTTP-only runs unchanged. Expand compatibility as real client tests demonstrate a need. See the [design and staged acceptance plan](v1.1-design.md).
+
+**Reporting case.** Submit through HTTP or AMQP. Two reporting workers compete for one queue. An audit queue receives its own copy. A reporting worker acknowledges the technical receipt. The auditor disconnects before acknowledging. Only the audit copy should be redelivered. Both queues still receive the validation result.
 
 **Acceptance checks.** Exercise lost acknowledgements, explicit rejection, delayed or missing receipts, retry exhaustion and a full queue. Check that the same reference in two instances cannot cross subscriptions. Reset during retry and verify that the old delivery cannot update the new generation. Use a controlled transport for replay and a real client for protocol compatibility.
 
-**Decision before implementation.** Choose the delivery guarantee, ordering scope, acknowledgement deadline, retention and behavior after restart. A bounded in-memory queue is simpler, but loses pending deliveries on process exit. Require durable delivery only if the chosen test needs it.
+**Tester experience.** Combine configured topology with bounded client declarations and management operations. Inspect individual deliveries and inject faults from the API or dashboard. Keep memory as the default and require SQLite for durable declarations. The [agreed policies](v1.1-design.md#agreed-policies) cover client coverage, retry limits, full queues, recovery and local access.
 
-## v1.2 Expressions and bounded scripting
+## v1.2 Data-driven business rules
 
-**Proposed first step.** Collect rules that are awkward to express today. Start with typed comparisons, field references and small transformations. Consider a script runtime only after demonstrating a remaining gap.
+**Agreed direction.** Start with structured YAML expressions. Introduce comparisons, calculations, transformations and conditional output across HTTP, messaging, workflows and verification. Include exact decimal arithmetic and bounded, deterministically ordered record searches. See the [design and acceptance plan](v1.2-design.md).
 
 **Reporting case.** A report declares two parties but contains one party record. A configured comparison rejects validation and reports a synthetic reason. Correcting the record and resubmitting produces acceptance. A literal equality check alone would miss other possible party counts.
 
-**Acceptance checks.** Define missing-field, null, type and overflow behavior. Reject excessive nesting and cap evaluation work and output size. An evaluation failure after a staged write must roll back records, generated IDs and scheduled receipts. Replay identical inputs and check identical decisions. Keep time and external I/O under engine control.
+**Acceptance checks.** Compare equivalent HTTP and AMQP submissions. Test decimal precision, conflicting matches, missing fields, explicit nulls and budget exhaustion. A failed evaluation must discard staged records, generated IDs, jobs and outgoing copies. A configured rejection commits normally.
 
-**Decision before implementation.** If one new typed condition handles the real cases, ship that smaller change. Any general scripting proposal must explain how it bounds execution and preserves replay.
+**Deferred.** A later textual expression syntax should reuse the typed evaluator. Revisit custom scripting alongside v1.3 only if a concrete need remains.
 
 ## v1.3 Custom extensions and plugins
 

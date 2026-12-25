@@ -95,6 +95,28 @@
           <p id="hint"></p>
         </article>
       </div>
+      <article id="messaging" hidden>
+        <h2>Message queues</h2>
+        <p id="topology"></p>
+        <div id="consumers"></div>
+        <form id="message-check" class="row">
+          <label>Queue<select id="queue"></select></label>
+          <label>State<select id="queue-state"><option>ready</option><option>delayed</option><option>outstanding</option><option>dead</option></select></label>
+          <label>Expected copies<input id="queue-count" type="number" min="0" max="256" value="1" required></label>
+          <button>Check queue</button><output id="queue-result"></output>
+        </form>
+        <div id="copies"></div>
+        <details id="topology-editor"><summary>Manage topology</summary>
+          <form id="topology-form" class="row">
+            <label>Operation<select id="topology-op"><option>queue</option><option>exchange</option><option>bind</option><option>unbind</option></select></label>
+            <label>Queue<input id="queue-name"></label><label>Exchange<input id="exchange-name"></label>
+            <label>Type<select id="exchange-type"><option>direct</option><option>fanout</option></select></label>
+            <label>Routing key<input id="routing-key"></label><label>Durable<input type="checkbox" id="durable"></label>
+            <button>Apply</button>
+          </form>
+          <pre id="bindings"></pre>
+        </details>
+      </article>
       <article id="verification">
         <details>
           <summary>Verify request sequence</summary>

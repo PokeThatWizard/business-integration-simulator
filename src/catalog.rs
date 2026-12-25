@@ -22,10 +22,20 @@ pub(crate) struct Policy {
     pub destinations: Option<Arc<crate::webhook::Destinations>>,
     pub strict: bool,
     pub webhooks: bool,
+    pub database: bool,
 }
 
 impl Policy {
     pub fn check(&self, scenario: &Scenario) -> Result<(), String> {
+        if !self.database
+            && scenario
+                .initial
+                .as_ref()
+                .and_then(|s| s.broker.as_ref())
+                .is_some_and(|b| b.durable())
+        {
+            return Err("durable topology requires --database".into());
+        }
         if let Some(flow) = scenario.initial.as_ref().and_then(|s| s.flow.as_ref()) {
             for target in flow
                 .definition

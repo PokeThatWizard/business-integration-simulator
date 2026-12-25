@@ -3,6 +3,7 @@
 const el = id => document.getElementById(id);
 const limit = 1024 * 1024;
 const templates = [
+  ["messaging", "AMQP", "Reporting with messaging", "Submit and receive reports over HTTP and message queues."],
   ["reporting", "Workflow", "Regulatory reporting", "Submit reports, poll receipts and release held validations."],
   ["static", "Static", "REST responses", "Match a request by header, query or exact JSON."],
   ["stateful", "Stateful", "Store and retrieve", "Generate references and query isolated records."],
@@ -259,6 +260,7 @@ function actionsPanel(actions) {
     retrieve: { collection, key: "sample", as: "item" }, list: { collection, as: "all" },
     schedule: { event, key: "sample", after_ms: 1000 }
   };
+  if (draft.schema_version === 4) presets.publish = { exchange: "receipts", json: {} };
   actions.forEach((action, index) => {
     const [[name, data]] = Object.entries(action);
     const heading = group("row", tag("h3", (index + 1) + " · " + name));
@@ -270,6 +272,7 @@ function actionsPanel(actions) {
       ["as", "Variable name"], ["after_ms", "Delay (ms)"]]) {
       if (Object.hasOwn(data, key)) fields.append(field(data, key, title, key === "after_ms" ? "integer" : "text"));
     }
+    if (name === "publish") fields.append(field(data, "exchange", "Exchange"), field(data, "correlation_id", "Correlation ID", "text", true), jsonField(data, "json", "Message"));
     if (name === "store") fields.append(jsonField(data, "value", "Record value"));
     box.append(group("block", heading, fields));
   });
@@ -288,7 +291,7 @@ function conditions(rule) {
   const box = group("divider", tag("h3", "Match conditions"));
   const labels = { headers: "Headers", query: "Query", json: "Exact body" };
   if (draft.schema_version > 1) labels.path = "Path parameters";
-  if (draft.schema_version === 3) Object.assign(labels, { record: "Stored field", request_number: "Request number" });
+  if (draft.schema_version >= 3) Object.assign(labels, { record: "Stored field", request_number: "Request number" });
   if (!rule.when) box.append(tag("p", "Any request on this endpoint can match.", "note"));
   const add = group("tools");
   for (const [key, title] of Object.entries(labels)) {
@@ -373,6 +376,7 @@ function diagram(events) {
 }
 
 function workflowPanel(panel) {
+  if (draft.schema_version === 4) panel.append(tag("h2", "Messaging"), jsonField(draft, "messaging", "Exchanges, queues, bindings and handlers"));
   const events = draft.workflow.events;
   const names = Object.keys(events).sort();
   if (eventName === undefined || !Object.hasOwn(events, eventName)) eventName = names[0];
@@ -404,6 +408,9 @@ function workflowPanel(panel) {
       for (const route of draft.routes) for (const rule of route.rules) for (const action of rule.actions) {
         if (action.schedule?.event === eventName) action.schedule.event = next;
       }
+      for (const handler of draft.messaging?.handlers ?? []) for (const action of handler.actions) {
+        if (action.schedule?.event === eventName) action.schedule.event = next;
+      }
       eventName = next;
     });
   });
@@ -421,6 +428,7 @@ function workflowPanel(panel) {
     group("fields", field(event, "collection", "Target collection"), manual,
       jsonField(event, "when", "Required fields", true), jsonField(event, "set", "Fields to update"),
       field(event, "webhook", "Webhook URL or destination:name (optional)", "text", true)),
+    ...(draft.schema_version === 4 ? [jsonField(event, "publish", "Publish receipt (optional)", true)] : []),
     tag("p", "Webhooks run only when the exported scenario is started and an event succeeds. Use a trusted loopback receiver.", "note"));
 }
 
@@ -430,7 +438,7 @@ function render() {
   el("kind").textContent = "Schema " + draft.schema_version;
   el("add-route").disabled = draft.routes.length >= 128;
   el("data").hidden = draft.schema_version < 2;
-  el("workflow").hidden = draft.schema_version !== 3;
+  el("workflow").hidden = draft.schema_version < 3;
   el("contract").hidden = !draft.contract;
   for (const id of ["data", "workflow", "contract"]) {
     if (section === id) el(id).setAttribute("aria-current", "true");

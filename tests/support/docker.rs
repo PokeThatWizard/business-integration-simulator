@@ -149,6 +149,8 @@ fn image_contract() {
 
     let workflow = Container::run(None, &["--config", "/etc/bis/workflow.yaml"]);
     super::workflow::check_workflows(workflow.address());
+    let messages = Container::run(None, &["--config", "/etc/bis/messaging.yaml"]);
+    super::messaging::check(messages.address());
 
     let dashboard = Container::run(
         None,

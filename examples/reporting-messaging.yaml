@@ -1,0 +1,126 @@
+schema_version: 4
+name: reporting-messaging
+initial_data: { reports: {} }
+messaging:
+  max_attempts: 3
+  exchanges:
+    submissions: { type: direct }
+    receipts: { type: fanout }
+  queues:
+    submit: {}
+    reject: {}
+    reporting: {}
+    audit: {}
+  bindings:
+    - { exchange: submissions, key: submit, queue: submit }
+    - { exchange: submissions, key: reject, queue: reject }
+    - { exchange: receipts, queue: reporting }
+    - { exchange: receipts, queue: audit }
+  handlers:
+    - queue: submit
+      actions:
+        - generate_id: { as: id }
+        - store:
+            collection: reports
+            key: "${vars.id}"
+            value: { trade: "${message.body}", correlation: "${message.correlation_id}", technical: PENDING, validation: PENDING }
+        - schedule: { event: technical, key: "${vars.id}", after_ms: 5000 }
+        - schedule: { event: accept, key: "${vars.id}", after_ms: 15000 }
+    - queue: reject
+      actions:
+        - generate_id: { as: id }
+        - store:
+            collection: reports
+            key: "${vars.id}"
+            value: { trade: "${message.body}", correlation: "${message.correlation_id}", technical: PENDING, validation: PENDING }
+        - schedule: { event: technical, key: "${vars.id}", after_ms: 5000 }
+        - schedule: { event: reject, key: "${vars.id}", after_ms: 15000 }
+workflow:
+  clock: virtual
+  events:
+    technical:
+      collection: reports
+      set: { technical: ACCEPTED }
+      publish:
+        exchange: receipts
+        correlation_id: "${record.correlation}"
+        json: { reference: "${event.key}", stage: technical, result: "${record.technical}" }
+    accept:
+      collection: reports
+      when: { technical: ACCEPTED, validation: PENDING }
+      set: { validation: ACCEPTED }
+      publish:
+        exchange: receipts
+        correlation_id: "${record.correlation}"
+        json: { reference: "${event.key}", stage: validation, result: "${record.validation}" }
+      manual: true
+    reject:
+      collection: reports
+      when: { technical: ACCEPTED, validation: PENDING }
+      set: { validation: REJECTED }
+      publish:
+        exchange: receipts
+        correlation_id: "${record.correlation}"
+        json: { reference: "${event.key}", stage: validation, result: "${record.validation}" }
+routes:
+  - method: POST
+    path: /reports
+    rules:
+      - name: reject-later
+        priority: 20
+        when: { query: { outcome: reject } }
+        actions:
+          - generate_id: { as: id }
+          - store:
+              collection: reports
+              key: "${vars.id}"
+              value: { trade: "${request.body}", correlation: "${vars.id}", technical: PENDING, validation: PENDING }
+          - schedule: { event: technical, key: "${vars.id}", after_ms: 5000 }
+          - schedule: { event: reject, key: "${vars.id}", after_ms: 15000 }
+          - respond: { status: 201, json: { reference: "${vars.id}" } }
+      - name: hold
+        priority: 10
+        when: { query: { outcome: hold } }
+        actions:
+          - generate_id: { as: id }
+          - store:
+              collection: reports
+              key: "${vars.id}"
+              value: { trade: "${request.body}", correlation: "${vars.id}", technical: PENDING, validation: PENDING }
+          - schedule: { event: technical, key: "${vars.id}", after_ms: 5000 }
+          - respond: { status: 201, json: { reference: "${vars.id}" } }
+      - name: submit
+        actions:
+          - generate_id: { as: id }
+          - store:
+              collection: reports
+              key: "${vars.id}"
+              value: { trade: "${request.body}", correlation: "${vars.id}", technical: PENDING, validation: PENDING }
+          - schedule: { event: technical, key: "${vars.id}", after_ms: 5000 }
+          - schedule: { event: accept, key: "${vars.id}", after_ms: 15000 }
+          - respond: { status: 201, json: { reference: "${vars.id}" } }
+  - method: GET
+    path: /reports/{id}
+    rules:
+      - name: first-poll-outage
+        priority: 20
+        when: { request_number: 1, query: { simulate: outage } }
+        actions: [{ respond: { status: 503, json: { error: temporarily_unavailable } } }]
+      - name: rejected
+        priority: 10
+        when:
+          record: { collection: reports, key: "${request.path.id}", field: validation, equals: REJECTED }
+        actions:
+          - retrieve: { collection: reports, key: "${request.path.id}", as: report }
+          - respond: { status: 200, json: { report: "${vars.report}", correction_required: true } }
+      - name: poll
+        actions:
+          - retrieve: { collection: reports, key: "${request.path.id}", as: report }
+          - respond: { status: 200, json: { report: "${vars.report}" } }
+  - method: GET
+    path: /reports
+    rules:
+      - name: batch
+        actions:
+          - list: { collection: reports, as: all }
+          - respond: { status: 200, json: "${vars.all}" }

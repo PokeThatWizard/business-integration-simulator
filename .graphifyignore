@@ -2,6 +2,9 @@
 .agents/
 .codex/
 target/
+experiments/amqp/target/
+experiments/amqp/dotnet/bin/
+experiments/amqp/dotnet/obj/
 local/
 graphify-out/
 .env

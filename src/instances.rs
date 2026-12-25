@@ -89,6 +89,8 @@ pub(crate) struct Summary {
 
 #[derive(Serialize)]
 pub(crate) struct Snapshot {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    messages: Option<serde_json::Value>,
     summary: Summary,
     collections: Collections,
     manual_events: BTreeMap<String, String>,
@@ -163,6 +165,22 @@ impl Instance {
     // Business failures can still record attempts. Only a failed storage commit
     // rolls the entire observation back, including due jobs and reserved sends.
     fn transaction<T>(&mut self, action: impl FnOnce(&mut Self) -> T) -> Result<T, Failure> {
+        let result = self.commit_state(action)?;
+        if self
+            .data
+            .broker
+            .as_ref()
+            .is_some_and(|b| b.pending(self.now()).is_some())
+        {
+            // Admission has committed. A failed handler checkpoint leaves the input pending.
+            if self.commit_state(Self::process_inputs).is_err() {
+                eprintln!("bis: message handler checkpoint failed");
+            }
+        }
+        Ok(result)
+    }
+
+    fn commit_state<T>(&mut self, action: impl FnOnce(&mut Self) -> T) -> Result<T, Failure> {
         let marker = self.marker();
         let prior = self
             .store
@@ -297,6 +315,7 @@ pub(crate) fn csv(history: VecDeque<Interaction>) -> Result<String, Failure> {
     Ok(output)
 }
 
+#[derive(Clone)]
 pub(crate) struct Ticket {
     pub pinned: Option<Arc<Revision>>,
     handle: Handle,
@@ -672,6 +691,10 @@ impl Registry {
             if let Some(i) = handle.lock().map_err(|_| "instance unavailable")?.as_mut() {
                 i.diagnostics = self.diagnostics.clone();
                 i.start(handle, self.destinations.clone());
+                if i.data.broker.is_some() {
+                    i.transaction(|_| ())
+                        .map_err(|_| "message recovery failed")?;
+                }
             }
         }
         Ok(())
@@ -709,6 +732,9 @@ impl Registry {
         }
         let id = handles.sequence.checked_add(1).ok_or(EXHAUSTED)?;
         let mut instance = Instance::new(id, scenario, seed.clone(), pinned, self);
+        if seed.broker.as_ref().is_some_and(|b| b.durable()) && !self.persistent() {
+            return Err(Failure(409, "database_required"));
+        }
         if let Some((shared, user)) = principal {
             let mut count = 0;
             for h in handles.live.values() {
@@ -888,6 +914,11 @@ impl Registry {
                 }
             }
             Ok(Snapshot {
+                messages: i
+                    .data
+                    .broker
+                    .as_ref()
+                    .map(|b| b.view(i.generation, i.now())),
                 summary: i.summary(),
                 collections: i.data.snapshot(),
                 manual_events,
@@ -1066,6 +1097,162 @@ impl Ticket {
     }
 }
 
+impl Instance {
+    fn now(&self) -> u64 {
+        self.data.flow.as_ref().map_or(0, |f| f.now)
+    }
+    fn message_record(&mut self, operation: &'static str, queue: &str, error: Option<&Failure>) {
+        self.record(Entry {
+            origin: None,
+            kind: "message",
+            warnings: vec![],
+            timestamp_ms: timestamp(),
+            time_ms: Some(self.now()),
+            method: "AMQP",
+            route: None,
+            rule: Some(queue),
+            status: error.map_or(200, |e| e.0),
+            outcome: error.map_or(operation, |e| e.1),
+        });
+    }
+
+    fn process_inputs(&mut self) {
+        // No handler can publish synchronously. Each iteration consumes one of at most 256 inputs.
+        for _ in 0..256 {
+            if self.sequence == u64::MAX {
+                break;
+            }
+            let Some(b) = &self.data.broker else { break };
+            let Some(item) = b.pending(self.now()) else {
+                break;
+            };
+            let handlers = b.handlers.clone();
+            let item = item.clone();
+            let origin = self.sequence + 1;
+            let order = self.data.flow.as_ref().map_or(0, |f| f.last_order());
+            let result = serde_json::from_slice::<serde_json::Value>(&item.payload.body)
+                .map_err(|_| Failure(422, "invalid_message_json"))
+                .and_then(|body| {
+                    handlers[&item.queue].run(
+                        Some(&mut self.data),
+                        &Default::default(),
+                        Some(&body),
+                        Some(&serde_json::Value::String(
+                            item.payload.correlation_id.clone(),
+                        )),
+                    )
+                });
+            if let Some(flow) = &mut self.data.flow {
+                flow.link_schedules(order, origin);
+            }
+            if let Some(b) = &mut self.data.broker {
+                b.consumed(item.id, result.as_ref().err().map(|e| e.1));
+            }
+            self.message_record("handled", &item.queue, result.as_ref().err());
+        }
+        self.workers.wake.notify_one();
+    }
+}
+
+impl Ticket {
+    pub fn messaging<T>(
+        &self,
+        session: Option<u64>,
+        operation: &'static str,
+        queue: &str,
+        change: impl FnOnce(&mut crate::messaging::Broker, u64, bool) -> Result<T, Failure>,
+    ) -> Result<T, Failure> {
+        self.messaging_result(session, |_| operation, queue, change)
+    }
+
+    pub fn messaging_result<T>(
+        &self,
+        session: Option<u64>,
+        operation: impl FnOnce(&T) -> &'static str,
+        queue: &str,
+        change: impl FnOnce(&mut crate::messaging::Broker, u64, bool) -> Result<T, Failure>,
+    ) -> Result<T, Failure> {
+        self.clone().access(|i| {
+            if i.sequence == u64::MAX {
+                return Err(EXHAUSTED);
+            }
+            let now = i.now();
+            let broker = i
+                .data
+                .broker
+                .as_mut()
+                .ok_or(Failure(404, "messaging_disabled"))?;
+            if session.is_some_and(|s| !broker.active(s)) {
+                return Err(Failure(409, "session_closed"));
+            }
+            let result = change(broker, now, i.store.is_some());
+            match &result {
+                Ok(value) => i.message_record(operation(value), queue, None),
+                Err(error) => i.message_record(error.1, queue, Some(error)),
+            }
+            result
+        })
+    }
+
+    pub fn live(&self, session: u64, check_ready: bool) -> Result<bool, Failure> {
+        let slot = self.handle.lock().map_err(|_| UNAVAILABLE)?;
+        let i = slot
+            .as_ref()
+            .filter(|i| !i.expired() && i.generation == self.generation)
+            .ok_or(NOT_FOUND)?;
+        let b = i
+            .data
+            .broker
+            .as_ref()
+            .filter(|b| b.active(session))
+            .ok_or(NOT_FOUND)?;
+        let now = if i
+            .data
+            .flow
+            .as_ref()
+            .is_some_and(|f| f.definition.clock == Clock::Real)
+        {
+            i.offset
+                .saturating_add(i.epoch.elapsed().as_millis() as u64)
+        } else {
+            i.now()
+        };
+        Ok(!check_ready || b.ready(session, now).is_some())
+    }
+}
+impl Registry {
+    pub fn messages(
+        &self,
+        id: u64,
+        input: Option<crate::messaging::Control>,
+    ) -> Result<serde_json::Value, Failure> {
+        self.with(id, |i| {
+            let now = i.now();
+            if let Some(control) = input {
+                if i.generation != control.generation {
+                    return Err(Failure(409, "instance_reset"));
+                }
+                if i.sequence == u64::MAX {
+                    return Err(EXHAUSTED);
+                }
+                let broker = i
+                    .data
+                    .broker
+                    .as_mut()
+                    .ok_or(Failure(404, "messaging_disabled"))?;
+                let op = control.command.label();
+                broker.control(control.command, now, i.store.is_some())?;
+                i.message_record(op, "control", None);
+            }
+            Ok(i.data
+                .broker
+                .as_ref()
+                .ok_or(Failure(404, "messaging_disabled"))?
+                .view(i.generation, now))
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1235,6 +1422,70 @@ mod tests {
         .unwrap();
         drop((registry, handle));
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[tokio::test]
+    async fn storage_failure_discards_all_receipts_and_restores_the_job() {
+        let text = include_str!("../examples/reporting-messaging.yaml")
+            .replace("audit: {}", "audit: { durable: true }");
+        let scenario = crate::load(&text).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let (store, state) = Store::open(&dir.path().join("test.sqlite"), &text, 8).unwrap();
+        let store = Arc::new(store);
+        let (registry, _) = Registry::recover(
+            &scenario,
+            store.clone(),
+            Retention::default(),
+            Policy {
+                database: true,
+                ..Default::default()
+            },
+            state,
+        )
+        .unwrap();
+        let id = registry
+            .create(scenario.initial.as_ref().unwrap(), "test")
+            .unwrap()
+            .id;
+        registry
+            .with(id, |i| {
+                i.data
+                    .store("reports", "x".into(), br#"{"correlation":"x"}"#.to_vec())?;
+                i.data
+                    .flow
+                    .as_mut()
+                    .unwrap()
+                    .schedule("technical", "x".into(), 1)?;
+                i.message_record("setup", "test", None);
+                Ok(())
+            })
+            .unwrap();
+        store.read_only(true);
+        assert!(matches!(
+            registry
+                .ticket(id)
+                .unwrap()
+                .control(Control::Advance { advance_ms: 1 }),
+            Err(crate::storage::FAILED)
+        ));
+        store.read_only(false);
+        assert_eq!(
+            registry.messages(id, None).unwrap()["copies"],
+            serde_json::json!([])
+        );
+        assert_eq!(registry.inspect(id).unwrap().workflow.unwrap().pending, 1);
+        registry
+            .ticket(id)
+            .unwrap()
+            .control(Control::Advance { advance_ms: 1 })
+            .unwrap();
+        assert_eq!(
+            registry.messages(id, None).unwrap()["copies"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
     }
 
     #[tokio::test]
