@@ -17,8 +17,8 @@ The following commands use only BIS. Check the [first script](../examples/fees-v
 For Docker on Linux amd64 the image includes both script versions and fixture files. Mount your own files read-only.
 
 ```sh
-docker run --rm --read-only ghcr.io/pokethatwizard/business-integration-simulator:1.4.0 --check-script /etc/bis/fees-v1.bis --fixtures /etc/bis/fees-v1.yaml
-docker run --rm --init --read-only -p 127.0.0.1:8080:8080 ghcr.io/pokethatwizard/business-integration-simulator:1.4.0 --config /etc/bis/fees.yaml --script /etc/bis/fees-v1.bis --dashboard
+docker run --rm --read-only ghcr.io/pokethatwizard/business-integration-simulator:1.5.0 --check-script /etc/bis/fees-v1.bis --fixtures /etc/bis/fees-v1.yaml
+docker run --rm --init --read-only -p 127.0.0.1:8080:8080 ghcr.io/pokethatwizard/business-integration-simulator:1.5.0 --config /etc/bis/fees.yaml --script /etc/bis/fees-v1.bis --dashboard
 ```
 
 Create an instance at [the dashboard](http://127.0.0.1:8080/dashboard) or POST `{}` to `/admin/v1/instances`. For the first instance in a fresh workspace, POST the following JSON to `/instances/1/reports`.
@@ -86,7 +86,7 @@ Declare one or more `input name type` lines first. Each subsequent `let name = e
 
 ## Pinning and isolation
 
-Register up to 16 files with separate `--script FILE` flags. Registration is the operator's approval. Review source before granting it. Only commands on the host can register a file. The [designer](designer.md) lists approved interfaces and pins. The download contains the scenario alone. Copy the script separately under the suggested filename or change the launch command to its actual path.
+Register up to 16 files with separate `--script FILE` flags. Registration is the operator's approval. Review source before granting it. Only commands on the host can register a file. The [designer](designer.md) lists approved interfaces and pins. The JSON download contains the scenario alone. [Portable projects](projects.md) include declared sources and require independent approval at execution. Copy the script separately under the suggested filename or change the launch command to its actual path.
 
 The pin is `name@version:` followed by the lowercase SHA-256 digest of the UTF-8 source with CRLF normalized to LF. Comments and the final newline count. A digest identifies content and grants no permission. Files are read once. Changes on disk have no effect on a running process.
 

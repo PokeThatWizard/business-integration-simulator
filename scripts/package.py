@@ -43,5 +43,6 @@ with tempfile.TemporaryDirectory() as temp:
     subprocess.run([sys.executable, "examples/business_rules.py"], cwd=package, check=True)
     subprocess.run([sys.executable, "examples/transforms.py"], cwd=package, check=True)
     subprocess.run([sys.executable, "examples/fees.py"], cwd=package, check=True)
+    subprocess.run([sys.executable, "examples/portable.py"], cwd=package, check=True)
     subprocess.run(["node", root / "tests/dashboard.cjs"], cwd=package, check=True)
     print(archive, revision)

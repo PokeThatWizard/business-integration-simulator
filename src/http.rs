@@ -34,6 +34,33 @@ pub struct WorkspaceOptions {
 }
 
 impl Workspace {
+    /// Dispatch offline plans through the production request path without a listener.
+    pub(crate) async fn replay(
+        &self,
+        method: &str,
+        path: &str,
+        payload: &str,
+    ) -> Result<(u16, Option<serde_json::Value>), String> {
+        let mut builder = Request::builder().method(method).uri(path);
+        if !payload.is_empty() {
+            builder = builder.header(header::CONTENT_TYPE, "application/json")
+        }
+        let request = builder
+            .body(Body::from(payload.to_owned()))
+            .map_err(|e| e.to_string())?;
+        let response = serve(&self.0, request).await.unwrap_or_else(failure);
+        let status = response.status().as_u16();
+        let bytes = to_bytes(response.into_body(), MAX_BYTES)
+            .await
+            .map_err(|_| "unreadable response")?;
+        let value = if bytes.is_empty() {
+            None
+        } else {
+            Some(serde_json::from_slice(&bytes).map_err(|_| "expected JSON response")?)
+        };
+        Ok((status, value))
+    }
+
     pub fn open(
         text: &str,
         external: Option<&str>,
@@ -753,6 +780,47 @@ async fn design(
         )
             .into_response());
     }
+    if matches!(path, "project-import" | "project-export") {
+        if method != "POST" {
+            return Ok(wrong_method("POST"));
+        }
+        let bytes = read_body(runtime, body).await?;
+        let slot = runtime
+            .design_slots
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| Failure(503, "designer_busy"))?;
+        let policy = runtime.policy.clone();
+        let import = path == "project-import";
+        let result = tokio::task::spawn_blocking(move || {
+            let _slot = slot;
+            if import {
+                crate::Project::design_import(&bytes, &policy).map(|v| {
+                    ([(header::CONTENT_TYPE, "application/json")], v.to_string()).into_response()
+                })
+            } else {
+                crate::Project::design_export(&bytes, &policy)
+                    .map(|data| ([(header::CONTENT_TYPE, "application/zip")], data).into_response())
+            }
+        })
+        .await
+        .map_err(|_| Failure(500, "designer_unavailable"))?;
+        let response = match result {
+            Ok(response) => response,
+            Err(message) => json(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                serde_json::json!({"error":"invalid_project","message":message}),
+            )?,
+        };
+        return Ok((
+            [
+                (header::CACHE_CONTROL, "no-store"),
+                (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            ],
+            response,
+        )
+            .into_response());
+    }
     let template = match path {
         "validate" | "openapi" => None,
         _ => Some(
@@ -827,10 +895,10 @@ async fn catalog(
         (Some("scenarios"), None, None) if method == "GET" => json(ok, entries.list()?)?,
         (Some("scenarios"), Some(name), None) if method == "GET" => {
             let value = entries.get(name, None)?;
-            json(
-                ok,
-                serde_json::json!({"document":value.document,"revision":value.revision,"warnings":value.scenario.warnings()}),
-            )?
+            let mut draft = crate::Project::draft(&value.document)?;
+            draft["revision"] = value.revision.into();
+            draft["warnings"] = serde_json::json!(value.scenario.warnings());
+            json(ok, draft)?
         }
         (Some("scenarios"), _, None) => wrong_method("GET"),
         (Some("scenarios"), Some(name), Some(revision)) => {
@@ -853,10 +921,13 @@ async fn catalog(
                     let policy = runtime.policy.clone();
                     let result = tokio::task::spawn_blocking(move || {
                         let _slot = slot;
-                        let source =
-                            std::str::from_utf8(&bytes).map_err(|_| "invalid UTF-8".to_string())?;
-                        let document =
-                            crate::designer::prepare(source, false, &policy.transforms)?.document;
+                        let document = if bytes.starts_with(b"PK") {
+                            crate::Project::import(&bytes)?.catalog_document()
+                        } else {
+                            let source = std::str::from_utf8(&bytes)
+                                .map_err(|_| "invalid UTF-8".to_string())?;
+                            crate::designer::prepare(source, false, &policy.transforms)?.document
+                        };
                         let scenario = policy.compile(&document)?;
                         Ok::<_, String>((scenario, document))
                     })

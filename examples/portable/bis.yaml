@@ -1,0 +1,8 @@
+format: 1
+scenario: scenarios/reporting.yaml
+openapi: contracts/reporting.yaml
+scripts: [scripts/fees-v1.bis]
+fixtures: [fixtures/ordinary.json, fixtures/holiday.json, fixtures/unsupported.json]
+verification: [verification/history.json]
+tests: [tests/reporting.yaml]
+instructions: README.md

@@ -103,3 +103,7 @@ The [verifier](../src/verification.rs) checks the sequence span against the numb
 The runtime records the submission sequence on scheduled jobs. Older checkpoints may lack that field. In that case the event starts a new diagnostic chain. Buffer redacted observations until the per-instance commit succeeds. On persistence failure discard them with reserved callbacks and restore manual redelivery state. A bounded writer keeps stderr I/O outside the commit lock. Aggregate metrics read queue depths without driving time or recording simulated attempts.
 
 The listener drains admitted requests for up to eight seconds after Ctrl+C or Unix SIGTERM. This is a deadline for HTTP work, not a guarantee of external delivery. [Operational limits](operations.md) and [compatibility checks](v1.0-design.md) apply across both platforms.
+
+## Portable snapshots
+
+The [file boundary](../src/project_files.rs) limits named resources, verifies canonical bytes and never extracts archives. The [project loader](../src/project.rs) checks pins and prepares one normalized scenario. Only the operator can turn the validated snapshot into a workspace. [Replay](../src/replay.rs) dispatches through the normal HTTP handler without binding a socket. Catalog recovery verifies both the resource lock and the stored scenario projection before applying current approvals. See the [v1.5 decisions](v1.5-design.md).

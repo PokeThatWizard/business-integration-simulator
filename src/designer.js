@@ -15,7 +15,7 @@ const templates = [
   ["webhook", "Workflow", "Local webhook", "Trigger a callback to a trusted loopback receiver."]
 ];
 let draft, routeIndex = 0, ruleIndex = 0, section = "routes", eventName;
-let saved, persistent;
+let saved, persistent, project;
 let approved = [];
 let dirty = false, download, openapi = false;
 
@@ -94,7 +94,7 @@ async function operation(task) {
 }
 
 async function api(path, body, method = body === undefined ? "GET" : "POST") {
-  if (body !== undefined && new TextEncoder().encode(body).length > limit) {
+  if (typeof body === "string" && new TextEncoder().encode(body).length > limit) {
     throw new Error("Document exceeds 1 MiB.");
   }
   const response = await bisAccess.request(path.startsWith("/") ? path : "/admin/v1/designer/" + path, {
@@ -102,6 +102,7 @@ async function api(path, body, method = body === undefined ? "GET" : "POST") {
     mode: "same-origin", cache: "no-store", signal: AbortSignal.timeout(20000)
   });
   if (response.status === 204) return;
+  if (response.ok && path === "project-export") return response.blob();
   const result = await response.json();
   if (!response.ok) throw new Error(result.message || result.error);
   return result;
@@ -111,7 +112,7 @@ function library(show) {
   el("home").hidden = !show;
   el("workspace").hidden = show;
   el("resume").hidden = !draft;
-  for (const id of ["export", "validate"]) el(id).hidden = show;
+  for (const id of ["export", "export-project", "validate"]) el(id).hidden = show;
   el("library").hidden = show;
   notice();
 }
@@ -121,6 +122,7 @@ function install(doc, unsaved = false) {
   const next = parse(doc.document);
   next.schema_version = Number(next.schema_version.text);
   saved = doc.revision ? { name: next.name, revision: doc.revision } : undefined;
+  project = doc.project;
   draft = next;
   routeIndex = ruleIndex = 0;
   section = "routes";
@@ -521,7 +523,7 @@ async function listSaved() {
       if (duplicate) {
         const copy = parse(doc.document);
         copy.name = name.slice(0, 59) + "-copy";
-        install({ document: encode(copy), warnings: doc.warnings }, true);
+        install({ document: encode(copy), project: doc.project, warnings: doc.warnings }, true);
       } else install(doc);
     });
     const remove = () => operation(async () => {
@@ -538,7 +540,7 @@ async function storeDraft(launch) {
   const result = await api("validate", encode(draft));
   if (result.warnings.length && !confirm(result.warnings.join("\n") + "\nSave anyway?")) return;
   const expected = saved?.name === draft.name ? saved.revision : 0;
-  saved = await api(catalog + "/" + draft.name + "/" + expected, result.document, "PUT");
+  saved = await api(catalog + "/" + draft.name + "/" + expected, project ? await pack(result.document) : result.document, "PUT");
   dirty = false;
   el("state").textContent = "Saved · r" + saved.revision;
   notice(persistent ? "Saved to the local database." : "Saved in memory. Export a copy before the server stops.");
@@ -559,6 +561,28 @@ el("add-route").onclick = () => change(() => {
   section = "routes";
 });
 el("name").oninput = () => { draft.name = el("name").value; edit(); };
+function pack(document) {
+  return api("project-export", JSON.stringify({ document, project }));
+}
+el("import-project").onclick = () => el("project-file").click();
+el("project-file").onchange = () => operation(async () => {
+  const file = el("project-file").files[0];
+  el("project-file").value = "";
+  if (!file) return;
+  if (file.size > limit) throw new Error("Project exceeds 1 MiB.");
+  install(await api("project-import", file));
+});
+el("export-project").onclick = () => operation(async () => {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(await pack(encode(draft)));
+  link.download = draft.name + ".bisproj";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+  dirty = false;
+  el("state").textContent = "Export requested";
+  notice(project ? "Run bis test on the exported project to check its expectations." :
+    "This scenario-only project has no tests. Add a replay plan before sharing it.");
+});
 el("open").onclick = () => { openapi = false; el("file").click(); };
 el("openapi").onclick = () => { openapi = true; el("file").click(); };
 el("file").onchange = () => operation(async () => {

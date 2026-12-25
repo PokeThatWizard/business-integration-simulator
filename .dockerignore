@@ -31,4 +31,12 @@ examples/**
 !examples/authentication.yaml
 !src/access.js
 !examples/resilience.yaml
+!examples/portable/bis.yaml
+!examples/portable/README.md
+!examples/portable/reporting.yaml
+!examples/portable/steps.yaml
+!examples/portable/history.json
+!examples/portable/ordinary.json
+!examples/portable/holiday.json
+!examples/portable/unsupported.json
 !LICENSE

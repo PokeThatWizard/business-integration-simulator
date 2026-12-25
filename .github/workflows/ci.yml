@@ -48,9 +48,9 @@ jobs:
           name: bis-${{ runner.os }}-x86_64
           path: target/dist/*
           if-no-files-found: error
-      - name: Build the v1.4 Linux image
+      - name: Build the v1.5 Linux image
         if: runner.os == 'Linux'
-        run: docker build --tag bis:1.4.0 .
+        run: docker build --tag bis:1.5.0 .
       - name: Verify the bundled and mounted Docker scenarios
         if: runner.os == 'Linux'
         run: cargo test --locked --test http docker::image_contract -- --ignored --exact
