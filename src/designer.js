@@ -3,6 +3,7 @@
 const el = id => document.getElementById(id);
 const limit = 1024 * 1024;
 const templates = [
+  ["rules", "Business rules", "Data-driven reporting", "Calculate trade amounts, reject mismatched party counts and replay retries."],
   ["messaging", "AMQP", "Reporting with messaging", "Submit and receive reports over HTTP and message queues."],
   ["reporting", "Workflow", "Regulatory reporting", "Submit reports, poll receipts and release held validations."],
   ["static", "Static", "REST responses", "Match a request by header, query or exact JSON."],
@@ -167,7 +168,7 @@ function blank() {
   const schema = Number(el("schema").value);
   const doc = { schema_version: schema, name: "my-scenario", routes: [newRoute()] };
   if (schema > 1) doc.initial_data = { items: {} };
-  if (schema === 3) doc.workflow = { clock: "virtual", events: { finish: { collection: "items", set: { done: true } } } };
+  if (schema >= 3) doc.workflow = { clock: "virtual", events: { finish: { collection: "items", set: { done: true } } } };
   install({ document: JSON.stringify(doc), warnings: [] }, true);
 }
 
@@ -260,7 +261,8 @@ function actionsPanel(actions) {
     retrieve: { collection, key: "sample", as: "item" }, list: { collection, as: "all" },
     schedule: { event, key: "sample", after_ms: 1000 }
   };
-  if (draft.schema_version === 4) presets.publish = { exchange: "receipts", json: {} };
+  if (draft.schema_version === 5) presets.derive = { as: "amount", expr: { mul: ["0.1", "3"] } };
+  if (draft.messaging) presets.publish = { exchange: "receipts", json: {} };
   actions.forEach((action, index) => {
     const [[name, data]] = Object.entries(action);
     const heading = group("row", tag("h3", (index + 1) + " · " + name));
@@ -273,6 +275,7 @@ function actionsPanel(actions) {
       if (Object.hasOwn(data, key)) fields.append(field(data, key, title, key === "after_ms" ? "integer" : "text"));
     }
     if (name === "publish") fields.append(field(data, "exchange", "Exchange"), field(data, "correlation_id", "Correlation ID", "text", true), jsonField(data, "json", "Message"));
+    if (name === "derive") fields.append(jsonField(data, "expr", "Expression"));
     if (name === "store") fields.append(jsonField(data, "value", "Record value"));
     box.append(group("block", heading, fields));
   });
@@ -292,13 +295,14 @@ function conditions(rule) {
   const labels = { headers: "Headers", query: "Query", json: "Exact body" };
   if (draft.schema_version > 1) labels.path = "Path parameters";
   if (draft.schema_version >= 3) Object.assign(labels, { record: "Stored field", request_number: "Request number" });
+  if (draft.schema_version === 5) labels.expr = "Boolean expression";
   if (!rule.when) box.append(tag("p", "Any request on this endpoint can match.", "note"));
   const add = group("tools");
   for (const [key, title] of Object.entries(labels)) {
     if (!Object.hasOwn(rule.when ?? {}, key)) {
       add.append(button("＋ " + title, () => change(() => {
         rule.when ??= {};
-        const defaults = { path: { id: "1" }, headers: { "X-Test": "example" }, query: { mode: "test" }, json: {},
+        const defaults = { expr: { exists: ["body", "trade_id"] }, path: { id: "1" }, headers: { "X-Test": "example" }, query: { mode: "test" }, json: {},
           request_number: 1, record: { collection: "", key: "sample", field: "state", equals: "ready" } };
         rule.when[key] = defaults[key];
       })));
@@ -376,7 +380,7 @@ function diagram(events) {
 }
 
 function workflowPanel(panel) {
-  if (draft.schema_version === 4) panel.append(tag("h2", "Messaging"), jsonField(draft, "messaging", "Exchanges, queues, bindings and handlers"));
+  if (draft.schema_version >= 4) panel.append(tag("h2", "Messaging"), jsonField(draft, "messaging", "Exchanges, queues, bindings and handlers", draft.schema_version === 5));
   const events = draft.workflow.events;
   const names = Object.keys(events).sort();
   if (eventName === undefined || !Object.hasOwn(events, eventName)) eventName = names[0];
@@ -428,7 +432,8 @@ function workflowPanel(panel) {
     group("fields", field(event, "collection", "Target collection"), manual,
       jsonField(event, "when", "Required fields", true), jsonField(event, "set", "Fields to update"),
       field(event, "webhook", "Webhook URL or destination:name (optional)", "text", true)),
-    ...(draft.schema_version === 4 ? [jsonField(event, "publish", "Publish receipt (optional)", true)] : []),
+    ...(draft.schema_version === 5 ? [jsonField(event, "webhook_data", "Loopback webhook data (optional)", true)] : []),
+    ...(draft.messaging ? [jsonField(event, "publish", "Publish receipt (optional)", true)] : []),
     tag("p", "Webhooks run only when the exported scenario is started and an event succeeds. Use a trusted loopback receiver.", "note"));
 }
 

@@ -16,7 +16,7 @@ fn private_by_default_and_managed_only() {
         .unwrap();
     assert!(!output.status.success());
     assert!(output.stdout.is_empty());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("requires schema 2 or 3"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("requires schema 2, 3, 4 or 5"));
     let headless = Server::start(WORKFLOW);
     call(headless.1, CREATE, "", 201);
     for path in [

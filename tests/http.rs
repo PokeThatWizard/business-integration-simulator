@@ -17,6 +17,8 @@ mod managed;
 
 #[path = "support/messaging.rs"]
 mod messaging;
+#[path = "support/rules.rs"]
+mod rules;
 #[path = "support/workflow.rs"]
 mod workflow;
 

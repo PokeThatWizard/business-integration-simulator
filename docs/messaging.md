@@ -1,6 +1,6 @@
 # Messaging with AMQP 0-9-1
 
-BIS v1.1 embeds a local broker. Use [schema 4](../examples/reporting-messaging.yaml) to share an instance between HTTP and AMQP. The default CLI opens only HTTP. Queue inspection and workflow publications also work without enabling the socket.
+BIS v1.1 embeds a local broker. [Schema 5](business-rules.md) also supports this topology with optional messaging and calculated values. Use [schema 4](../examples/reporting-messaging.yaml) to share an instance between HTTP and AMQP. The default CLI opens only HTTP. Queue inspection and workflow publications also work without enabling the socket.
 
 ## Try a rejection
 

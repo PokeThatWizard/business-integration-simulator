@@ -2,7 +2,9 @@
 
 Use the [receipt retry scenario](../examples/resilience.yaml) to reproduce a lost acknowledgement, a delayed retry and two failed polls. The example uses a single synthetic report with reference `1`. Its retry rule always returns that reference. It does not implement a general idempotency service.
 
-For a schema 4 queue assertion, use the [message verification endpoint](messaging.md#inspect-and-control). AMQP observations share the instance sequence but are excluded from HTTP expectations. Queue counts describe the current snapshot.
+Add an optional `expr` to an HTTP expectation or enter its JSON in the dashboard's **Expression** field. For example `{"method":"POST","expr":{"lt":[{"get":["entry","status"]},400]}}` checks a retained response status. The [expression evaluator](business-rules.md#operations) reads only the redacted entry. A false result reports a mismatch with reason `expr`. A missing field returns 409 `insufficient_evidence`. Use `exists` to test absence. An explicit JSON null is present. Invalid operators or unavailable roots return 400. Type and budget errors return 422. History completeness and ordinary filters are checked first.
+
+For a schema 4 or 5 queue assertion, use the [message verification endpoint](messaging.md#inspect-and-control). AMQP observations share the instance sequence but are excluded from HTTP expectations. Queue counts describe the current snapshot.
 
 ## Replay the example
 

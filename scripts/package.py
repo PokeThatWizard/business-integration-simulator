@@ -40,5 +40,6 @@ with tempfile.TemporaryDirectory() as temp:
         raise SystemExit("Version or revision mismatch")
     subprocess.run([package / binary, "--config", "examples/reporting-workflow.yaml", "--validate"], cwd=package, check=True)
     subprocess.run([sys.executable, "examples/first_run.py"], cwd=package, check=True)
+    subprocess.run([sys.executable, "examples/business_rules.py"], cwd=package, check=True)
     subprocess.run(["node", root / "tests/dashboard.cjs"], cwd=package, check=True)
     print(archive, revision)

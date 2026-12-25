@@ -14,7 +14,7 @@ use std::{
 #[derive(Parser)]
 #[command(name = "bis", version, about)]
 struct Args {
-    /// Path to a schema 1, 2, 3 or 4 YAML scenario
+    /// Path to a schema 1, 2, 3, 4 or 5 YAML scenario
     #[arg(
         long,
         required_unless_present_any = ["import_openapi","generate_key","init_shared"],

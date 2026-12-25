@@ -1,9 +1,10 @@
 # Scenario designer
 
-Run the [dashboard](../README.md#try-the-dashboard) with a schema 2, 3 or 4 file and `--dashboard`. Open **Scenario designer** or visit [the designer](http://127.0.0.1:8080/dashboard/designer). Use a current Edge or Chrome browser with JSON source access and `JSON.rawJSON`. All assets are embedded. No JavaScript installation or internet connection is needed at runtime.
+Run the [dashboard](../README.md#try-the-dashboard) with a schema 2, 3, 4 or 5 file and `--dashboard`. Open **Scenario designer** or visit [the designer](http://127.0.0.1:8080/dashboard/designer). Use a current Edge or Chrome browser with JSON source access and `JSON.rawJSON`. All assets are embedded. No JavaScript installation or internet connection is needed at runtime.
 
 ## Choose a starting point
 
+- **Data-driven reporting** starts a [schema 5 scenario](business-rules.md). Edit Boolean expressions in the conditions panel and use **derive** to bind calculated values. Enter JSON in expression and template fields. Quote exact amounts. Workflow supports optional messaging and loopback webhook data.
 - **Reporting with messaging** starts a [schema 4 scenario](messaging.md). Under Workflow, edit the JSON for queues, exchanges, bindings and handlers or the selected event's publication. Export and validate the draft before starting an AMQP client. The operator sets credentials and the listener separately.
 
 - **New scenario** creates a minimal editable endpoint in the selected schema. Choose the schema before creating a draft. There is no automatic conversion between schemas.
@@ -12,6 +13,8 @@ Run the [dashboard](../README.md#try-the-dashboard) with a schema 2, 3 or 4 file
 
 | API name | Template | Exercise |
 | --- | --- | --- |
+| `rules` | [Data-driven reporting](../examples/reporting-rules.yaml) | Calculate an amount and compare the declared and actual party counts. |
+| `messaging` | [Reporting with messaging](../examples/reporting-messaging.yaml) | Route receipts to two queues. |
 | `reporting` | [Regulatory reporting](../examples/reporting-workflow.yaml) | Schedule two receipts, reject a report or hold it for manual release. |
 | `static` | [REST responses](../examples/reporting.yaml) | Match an exact JSON body and vary results by header and query. |
 | `stateful` | [Store and retrieve](../examples/reporting-stateful.yaml) | Generate a reference, store a record and query by key. |

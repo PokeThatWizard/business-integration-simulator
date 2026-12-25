@@ -165,7 +165,7 @@ Do not weaken an existing test solely to make a new implementation pass. If expe
 
 ## 8. Progressive rollout and release checks
 
-The [release plan](PROJECT_SPEC.md#7-incremental-release-plan) defines product scope. The checks below apply as each capability enters its milestone. Rows from v1.2 onward describe planned verification.
+The [release plan](PROJECT_SPEC.md#7-incremental-release-plan) defines product scope. The checks below apply as each capability enters its milestone. Rows from v1.3 onward describe planned verification.
 
 | Milestone | Verification focus |
 |---|---|
@@ -180,7 +180,7 @@ The [release plan](PROJECT_SPEC.md#7-incremental-release-plan) defines product s
 | v0.9 | [Test allowed and denied operations](tests/support/shared.rs) across users and instances. Keep mock authentication separate from management access. Exercise concurrent limits, [packaged sign-in and exports](tests/shared.cjs), TLS restrictions, exhaustion, redelivery and cancellation on reset or deletion. |
 | v1.0 | Replay [compatibility and offline operations](tests/support/stable.rs) against a v0.9 checkpoint. Check SIGTERM during an admitted request. Run the [reporting budgets](docs/performance.md) on comparable hardware. Rehearse the [publication gate](scripts/test_release.py) with failed checks, a changed revision and missing approval. Each must block publication. |
 | v1.1 | Replay the [messaging policies](docs/v1.1-design.md#agreed-policies) and [acceptance cases](docs/v1.1-design.md#acceptance-checks) with controlled inputs. Check per-queue settlement, commit failure, isolation, recovery and reset. Compare Pika and then RabbitMQ.Client for .NET against BIS and a pinned RabbitMQ reference for the declared subset. Keep this comparison independent of routine offline tests. |
-| v1.2 | Replay the [business rule cases](docs/v1.2-design.md#verification) across HTTP and AMQP. Check exact decimals, missing and null values, query order and resource limits against independent expectations. Verify that configured rejections commit and failed evaluations discard staged records, IDs, jobs and outgoing copies. |
+| v1.2 | Replay the [business rule cases](docs/v1.2-design.md#verification) across [HTTP](tests/support/rules.rs) and [AMQP](experiments/amqp/lifecycle.py). Keep the independent [packaged walkthrough](examples/business_rules.py) in both distribution checks. Check exact decimals, missing and null values, query order and resource limits against independent expectations. Verify that configured rejections commit and failed evaluations discard staged records, IDs, jobs and outgoing copies. |
 | v1.3 | Pin the extension version in each replay fixture. Reject incompatible versions and unsupported capabilities. Inject failure after a staged write and verify rollback. |
 | v1.4 | Run the same normalized events through HTTP and the proposed adapter. Compare state, ordering and failures. Test ambiguous mappings, malformed frames and size limits at the adapter boundary. |
 | v1.5+ | If justified, model ownership changes with controlled delays, partitions and restarts. Replay against multiple processes and verify that stale owners cannot commit or start new effects. |

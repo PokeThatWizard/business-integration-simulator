@@ -18,6 +18,8 @@ pub(crate) struct Plan {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Expectation {
+    #[serde(default, deserialize_with = "crate::config::present")]
+    expr: Option<Value>,
     method: String,
     #[serde(default, deserialize_with = "crate::config::present")]
     route: Option<String>,
@@ -79,6 +81,10 @@ impl Plan {
         let plan: Self = serde_json::from_slice(body).map_err(|_| INVALID)?;
         let mut remaining = MAX_CALLS;
         for row in &plan.expectations {
+            if let Some(expr) = &row.expr {
+                crate::expression::validate(expr, crate::expression::Scope::Evidence, None)
+                    .map_err(|_| INVALID)?;
+            }
             if row.count == 0
                 || row.method.len() > 32
                 || axum::http::Method::from_bytes(row.method.as_bytes()).is_err()
@@ -114,6 +120,7 @@ impl Plan {
                 && e.route.is_none()
                 && matches!(e.method.as_str(), "EVENT" | "WEBHOOK" | "AMQP"))
         });
+        let mut budget = crate::expression::Budget::default();
         let mut matched = 0;
         for (index, expected) in self.expectations.iter().enumerate() {
             for occurrence in 1..=expected.count {
@@ -126,6 +133,26 @@ impl Plan {
                     return Ok(
                         json!({"passed":false,"through_sequence":through,"matched":matched,"expectation":index+1,"occurrence":occurrence,"reason":reason,"actual":actual}),
                     );
+                }
+                if let (Some(expr), Some(entry)) = (&expected.expr, actual) {
+                    let entry = serde_json::to_value(entry).map_err(|_| INVALID)?;
+                    let input = crate::expression::Inputs {
+                        entry: Some(&entry),
+                        ..Default::default()
+                    };
+                    let pass = crate::expression::predicate(expr, &input, None, &mut budget)
+                        .map_err(|e| {
+                            if e.1 == "expression_missing" {
+                                Failure(409, "insufficient_evidence")
+                            } else {
+                                e
+                            }
+                        })?;
+                    if !pass {
+                        return Ok(
+                            json!({"passed":false,"through_sequence":through,"matched":matched,"expectation":index+1,"occurrence":occurrence,"reason":"expr","actual":actual}),
+                        );
+                    }
                 }
                 matched += 1;
             }

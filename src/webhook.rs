@@ -179,6 +179,8 @@ impl TryFrom<String> for Target {
 
 #[derive(Clone, Serialize)]
 pub(crate) struct Notice {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub data: Option<serde_json::Value>,
     #[serde(skip)]
     pub origin: Option<u64>,
     pub instance_id: u64,

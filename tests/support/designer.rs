@@ -41,6 +41,8 @@ pub(super) fn check_designer(addr: SocketAddr) {
         "static",
         "stateful",
         "async",
+        "messaging",
+        "rules",
         "reporting",
         "outage",
         "webhook",

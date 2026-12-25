@@ -42,6 +42,10 @@ module.exports = async function workspace(browser, binary) {
     await page.click("#add-check");
     await page.fill("#expectations input[name=route]", "/example");
     await page.fill("#expectations input[name=status]", "200");
+    await page.fill("#expectations input[name=expr]", '{"lt":[{"get":["entry","status"]},200]}');
+    await page.click("#verify");
+    await page.waitForSelector("#result:text('Failed')");
+    await page.fill("#expectations input[name=expr]", '{"lt":[{"get":["entry","status"]},400]}');
     await page.click("#verify");
     await page.waitForSelector("#result:text('Passed')");
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
