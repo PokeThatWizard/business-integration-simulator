@@ -4,6 +4,10 @@
 
 See [AMQP connection settings](messaging.md#connection-settings) for loopback credentials and container isolation. Shut down consumers before stopping the server. HTTP drain does not wait for AMQP acknowledgements. Recoverable unsettled deliveries can repeat on reconnect. Use a protected SQLite volume for durable queues.
 
+## Transformation approvals
+
+Use `bis --list-transforms` to inspect bundled versions. Pass [explicit approvals](transformations.md#failures-and-upgrades) for the startup scenario and all saved and active revisions when starting, backing up or restoring the workspace. Keep these flags in operator configuration.
+
 ## Offline commands
 
 Run `bis --help` for option syntax. Offline commands never bind a listener or start workers.

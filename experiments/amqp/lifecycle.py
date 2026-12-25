@@ -40,6 +40,27 @@ def take(ch, deliveries):
 
 
 class Messaging(unittest.TestCase):
+    def test_reference_conversion(self):
+        config = "../../examples/reporting-references.yaml"
+        with simulator(BINARY, PASSWORD, False, config, ["--allow-transform", "fixed_reference@1"]) as app:
+            for _ in range(2):
+                app.request(ADMIN, {})
+            data = dict(reference="BG2026122500012345")
+            expected = dict(country="BG", date="2026-12-25", sequence=12345)
+            self.assertEqual(app.request("/instances/1/reports", data), dict(id="1", decoded=expected))
+            with connect(app, 2) as client:
+                ch = client.channel()
+                ch.confirm_delivery()
+                ch.basic_publish("submissions", "submit", json.dumps(data).encode(), mandatory=True)
+                for instance in [1, 2]:
+                    app.request(f"{ADMIN}/{instance}/controls", {"advance_ms": 5000})
+                    self.assertEqual(app.request(f"/instances/{instance}/reports/1"),
+                                     dict(decoded=expected, validation="ACCEPTED"))
+                method, props, body = take(ch, consume(ch, "reporting"))
+                self.assertEqual(props.correlation_id, "1")
+                self.assertEqual(json.loads(body), dict(id="1", decoded=expected, result="ACCEPTED"))
+                ch.basic_ack(method.delivery_tag)
+
     def test_business_rules(self):
         trade = json.loads(Path("../../examples/trade.json").read_text())
         config = "../../examples/reporting-rules.yaml"

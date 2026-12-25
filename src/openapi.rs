@@ -522,6 +522,15 @@ pub fn import_openapi(text: &str) -> Result<String, String> {
 
 /// Replace just the embedded snapshot. Validate the output before creating a file.
 pub fn update_openapi(text: &str, contract: &str) -> Result<String, String> {
+    update_openapi_with_transforms(text, contract, &crate::TransformPolicy::default())
+}
+
+/// Refresh the contract with explicit operator approvals.
+pub fn update_openapi_with_transforms(
+    text: &str,
+    contract: &str,
+    transforms: &crate::TransformPolicy,
+) -> Result<String, String> {
     let mut definition = parse(text)?;
     definition
         .as_object_mut()
@@ -531,6 +540,6 @@ pub fn update_openapi(text: &str, contract: &str) -> Result<String, String> {
     if parse(&output)? != definition {
         return Err("contract refresh would change values".into());
     }
-    crate::load(&output)?;
+    crate::config::load_approved(&output, None, false, transforms)?;
     Ok(output)
 }

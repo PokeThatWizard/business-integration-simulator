@@ -2,6 +2,8 @@
 
 Use [schema 5](../examples/reporting-rules.yaml) when the outcome depends on calculations or comparisons between fields. It requires `initial_data` and a [workflow](configuration.md#schema-3). [Messaging](messaging.md) is optional. The same evaluator runs on the server for HTTP, message handlers, events and verification.
 
+Use `{transform: [decode, {get: [body, reference]}]}` with a declared [transformation alias](transformations.md) in scenario expressions. History assertions cannot use these aliases.
+
 ## Run the reporting example
 
 From an extracted archive with Python 3.11+ run the following command. The script starts its own loopback server and shuts it down.

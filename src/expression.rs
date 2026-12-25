@@ -97,6 +97,7 @@ enum Op {
     DecLt,
     Find,
     Unique,
+    Transform,
 }
 
 fn operation(value: &Value) -> Result<(Op, &[Value])> {
@@ -146,6 +147,42 @@ fn available(scope: Scope<'_>, path: &[Value]) -> bool {
     }
 }
 
+// Called after walk has checked arity, scope, depth and all nested bindings.
+fn check_transform_input(
+    value: &Value,
+    data: &Records,
+    transform: &crate::transforms::Builtin,
+) -> std::result::Result<(), String> {
+    use Op::*;
+    let literal = |v: &Value| {
+        transform
+            .invoke(v)
+            .map(|_| ())
+            .map_err(|e| format!("transform literal: {}", e.1))
+    };
+    if !value.is_object() {
+        return literal(value);
+    }
+    let (op, args) = operation(value).map_err(|_| "invalid transform argument")?;
+    match op {
+        Literal => literal(&args[0]),
+        If => {
+            check_transform_input(&args[1], data, transform)?;
+            check_transform_input(&args[2], data, transform)
+        }
+        Get | Unique | Trim | Upper | Lower | Concat | Add | Sub | Mul | Div | Round => Ok(()),
+        Transform
+            if args[0]
+                .as_str()
+                .and_then(|alias| data.transforms.get(alias))
+                .is_some_and(|t| t.returns_string()) =>
+        {
+            Ok(())
+        }
+        _ => Err("transform requires a string input".into()),
+    }
+}
+
 // Validate every branch, including ones that short-circuit at runtime.
 pub fn validate(
     v: &Value,
@@ -179,6 +216,15 @@ pub fn validate(
                     return Err("invalid or unavailable expression path".into());
                 }
                 return Ok(());
+            }
+            Op::Transform => {
+                let records = data.ok_or("transforms unavailable in history assertions")?;
+                let implementation = args[0]
+                    .as_str()
+                    .and_then(|name| records.transforms.get(name))
+                    .ok_or("transform requires a declared alias")?;
+                walk(&args[1], scope, data, depth + 1, nodes)?;
+                return check_transform_input(&args[1], records, implementation);
             }
             Op::Find => {
                 if !args[0]
@@ -348,6 +394,14 @@ fn apply(
                 _ => return Err(Failure(422, "ambiguous_match")),
             }
         }
+        Transform => {
+            let implementation = state
+                .ok_or(TYPE)?
+                .transforms
+                .get(text(&args[0])?)
+                .ok_or(TYPE)?;
+            implementation.invoke(&eval(&args[1])?)?
+        }
         Find => {
             let target = eval(&args[2])?;
             let items = state.ok_or(TYPE)?.collection(text(&args[0])?).ok_or(TYPE)?;
@@ -411,6 +465,39 @@ fn apply(
 mod tests {
     use super::*;
     use serde_json::json;
+    #[test]
+    fn transform_input_shares_the_transaction_budget() {
+        let policy = crate::TransformPolicy::new(&["fixed_reference@1".into()]).unwrap();
+        let scenario = crate::config::load_approved(
+            include_str!("../examples/reporting-references.yaml"),
+            None,
+            false,
+            &policy,
+        )
+        .unwrap();
+        let mut data = scenario.initial.unwrap();
+        let before = serde_json::to_value(data.checkpoint().unwrap()).unwrap();
+        let mut budget = Budget {
+            nodes: 1,
+            ..Default::default()
+        };
+        let error = scenario.routes[0].rules[0]
+            .program
+            .run(
+                Some(&mut data),
+                &Default::default(),
+                Some(&json!({"reference":"BG2026122500012345"})),
+                None,
+                &mut budget,
+            )
+            .err();
+        assert_eq!(error, Some(LIMIT));
+        assert_eq!(
+            before,
+            serde_json::to_value(data.checkpoint().unwrap()).unwrap()
+        );
+    }
+
     fn run(expr: Value, body: &Value) -> Result<Value> {
         validate(&expr, Scope::Http(&[], None), None).unwrap();
         evaluate(

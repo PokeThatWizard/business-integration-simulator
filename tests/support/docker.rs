@@ -153,6 +153,16 @@ fn image_contract() {
     super::messaging::check(messages.address());
     let rules = Container::run(None, &["--config", "/etc/bis/rules.yaml"]);
     super::rules::check(rules.address());
+    let references = Container::run(
+        None,
+        &[
+            "--config",
+            "/etc/bis/references.yaml",
+            "--allow-transform",
+            "fixed_reference@1",
+        ],
+    );
+    super::transforms::check(references.address());
 
     let dashboard = Container::run(
         None,

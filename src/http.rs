@@ -40,7 +40,18 @@ impl Workspace {
         strict: bool,
         options: WorkspaceOptions,
     ) -> Result<Self, String> {
-        Self::prepare(text, external, strict, options, false)
+        Self::open_with_transforms(text, external, strict, options, Default::default())
+    }
+
+    /// Check approvals for both the startup scenario and recovered revisions.
+    pub fn open_with_transforms(
+        text: &str,
+        external: Option<&str>,
+        strict: bool,
+        options: WorkspaceOptions,
+        transforms: crate::TransformPolicy,
+    ) -> Result<Self, String> {
+        Self::prepare(text, external, strict, options, false, transforms)
     }
 
     /// Validate inputs with the startup policy. Never open or initialize a workspace file.
@@ -51,7 +62,19 @@ impl Workspace {
         options: WorkspaceOptions,
         metrics: bool,
     ) -> Result<Vec<String>, String> {
-        let workspace = Self::prepare(text, external, strict, options, true)?
+        Self::validate_with_transforms(text, external, strict, options, metrics, Default::default())
+    }
+
+    /// Validate with explicit approvals, without opening a database.
+    pub fn validate_with_transforms(
+        text: &str,
+        external: Option<&str>,
+        strict: bool,
+        options: WorkspaceOptions,
+        metrics: bool,
+        transforms: crate::TransformPolicy,
+    ) -> Result<Vec<String>, String> {
+        let workspace = Self::prepare(text, external, strict, options, true, transforms)?
             .with_diagnostics(metrics, false)?;
         Ok(workspace.warnings().to_vec())
     }
@@ -72,8 +95,9 @@ impl Workspace {
         strict: bool,
         options: WorkspaceOptions,
         offline: bool,
+        transforms: crate::TransformPolicy,
     ) -> Result<Self, String> {
-        let scenario = crate::load_with_contract(text, external, strict)?;
+        let scenario = crate::config::load_approved(text, external, strict, &transforms)?;
         if scenario.initial.is_none() {
             if options.dashboard {
                 return Err("--dashboard requires schema 2, 3, 4 or 5".into());
@@ -100,6 +124,7 @@ impl Workspace {
         };
         let shared = options.shared.as_deref().map(Shared::load).transpose()?;
         let policy = Policy {
+            transforms,
             destinations: shared.as_ref().map(|s| s.destinations.clone()),
             strict,
             webhooks: options.catalog_webhooks,
@@ -234,6 +259,7 @@ fn router(scenario: Scenario, dashboard: bool) -> Router {
             instances: Registry::default(),
             catalog: Catalog::default(),
             policy: Policy {
+                transforms: Default::default(),
                 strict: scenario.contract.as_ref().is_some_and(|c| c.strict),
                 webhooks: false,
                 database: false,
@@ -714,6 +740,19 @@ async fn design(
     method: &str,
     body: Body,
 ) -> Result<Response, Failure> {
+    if path == "transforms" {
+        if method != "GET" {
+            return Ok(wrong_method("GET"));
+        }
+        if !read_body(runtime, body).await?.is_empty() {
+            return Err(Failure(400, "unexpected_body"));
+        }
+        return Ok((
+            [(header::CACHE_CONTROL, "no-store")],
+            json(StatusCode::OK, runtime.policy.transforms.approved())?,
+        )
+            .into_response());
+    }
     let template = match path {
         "validate" | "openapi" => None,
         _ => Some(
@@ -741,9 +780,10 @@ async fn design(
         .try_acquire_owned()
         .map_err(|_| Failure(503, "designer_busy"))?;
     let openapi = path == "openapi";
+    let transforms = runtime.policy.transforms.clone();
     let result = tokio::task::spawn_blocking(move || {
         let _slot = slot;
-        crate::designer::prepare(&source, openapi)
+        crate::designer::prepare(&source, openapi, &transforms)
     })
     .await
     .map_err(|_| Failure(500, "designer_unavailable"))?;
@@ -815,7 +855,8 @@ async fn catalog(
                         let _slot = slot;
                         let source =
                             std::str::from_utf8(&bytes).map_err(|_| "invalid UTF-8".to_string())?;
-                        let document = crate::designer::prepare(source, false)?.document;
+                        let document =
+                            crate::designer::prepare(source, false, &policy.transforms)?.document;
                         let scenario = policy.compile(&document)?;
                         Ok::<_, String>((scenario, document))
                     })

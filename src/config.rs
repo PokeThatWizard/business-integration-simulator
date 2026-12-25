@@ -44,6 +44,8 @@ struct File {
     #[serde(default, deserialize_with = "present")]
     initial_data: Option<Initial>,
     #[serde(default, deserialize_with = "present")]
+    transforms: Option<std::collections::BTreeMap<String, String>>,
+    #[serde(default, deserialize_with = "present")]
     workflow: Option<crate::workflow::Definition>,
     #[serde(default, deserialize_with = "present")]
     messaging: Option<crate::messaging::Config>,
@@ -414,6 +416,15 @@ pub fn load_with_contract(
     external: Option<&str>,
     strict: bool,
 ) -> Result<Scenario, String> {
+    load_approved(text, external, strict, &crate::TransformPolicy::default())
+}
+
+pub(crate) fn load_approved(
+    text: &str,
+    external: Option<&str>,
+    strict: bool,
+    transforms: &crate::TransformPolicy,
+) -> Result<Scenario, String> {
     // Resolve YAML scalar types before typed deserialization to avoid string/number coercion.
     let value = parse(text)?;
     check_shape(
@@ -422,6 +433,9 @@ pub fn load_with_contract(
         matches!(value["schema_version"].as_u64(), Some(3..=5)),
     )?;
     let file: File = serde_path_to_error::deserialize(value).map_err(|e| e.to_string())?;
+    if file.schema_version != 5 && file.transforms.is_some() {
+        return Err("transforms require schema 5".into());
+    }
     if file.schema_version != 5 && (file.schema_version == 4) != file.messaging.is_some() {
         return Err("messaging requires schema 4 or 5 and is mandatory in schema 4".into());
     }
@@ -440,6 +454,9 @@ pub fn load_with_contract(
         (3..=5, Some(data)) => {
             let mut records = Records::new(data)?;
             records.expressions = file.schema_version == 5;
+            if let Some(declarations) = file.transforms {
+                records.transforms = std::sync::Arc::new(transforms.bind(declarations)?);
+            }
             records.flow = Some(crate::workflow::Flow::new(
                 file.workflow.ok_or(if file.schema_version == 5 {
                     "schema 5 requires workflow"

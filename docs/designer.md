@@ -4,6 +4,7 @@ Run the [dashboard](../README.md#try-the-dashboard) with a schema 2, 3, 4 or 5 f
 
 ## Choose a starting point
 
+- **Decode a reference** appears with `--allow-transform fixed_reference@1`. On schema 5 drafts open **Transformations** to inspect approved contracts and edit aliases as JSON. The export command includes each required version once. See [the reference walkthrough](transformations.md).
 - **Data-driven reporting** starts a [schema 5 scenario](business-rules.md). Edit Boolean expressions in the conditions panel and use **derive** to bind calculated values. Enter JSON in expression and template fields. Quote exact amounts. Workflow supports optional messaging and loopback webhook data.
 - **Reporting with messaging** starts a [schema 4 scenario](messaging.md). Under Workflow, edit the JSON for queues, exchanges, bindings and handlers or the selected event's publication. Export and validate the draft before starting an AMQP client. The operator sets credentials and the listener separately.
 
@@ -13,6 +14,7 @@ Run the [dashboard](../README.md#try-the-dashboard) with a schema 2, 3, 4 or 5 f
 
 | API name | Template | Exercise |
 | --- | --- | --- |
+| `references` | [Decode a reference](../examples/reporting-references.yaml) | Parse a reference and issue a receipt. Requires `fixed_reference@1`. |
 | `rules` | [Data-driven reporting](../examples/reporting-rules.yaml) | Calculate an amount and compare the declared and actual party counts. |
 | `messaging` | [Reporting with messaging](../examples/reporting-messaging.yaml) | Route receipts to two queues. |
 | `reporting` | [Regulatory reporting](../examples/reporting-workflow.yaml) | Schedule two receipts, reject a report or hold it for manual release. |
@@ -47,12 +49,13 @@ Use **New or import** to reopen a saved scenario with **Edit**, start a renamed 
 
 ## Designer API
 
-These endpoints require the opt-in dashboard. Send the UTF-8 document as the entire request body. No filenames or paths are accepted. Success returns 200 with a JSON object containing `document` (the complete runnable JSON **string**) and `warnings` (an array of strings). Save the decoded string directly to preserve numeric precision.
+These endpoints require the opt-in dashboard. Send the UTF-8 document as the entire request body. No filenames or paths are accepted. Document operations return 200 with a JSON object containing `document` (the complete runnable JSON **string**) and `warnings` (an array of strings). Save the decoded string directly to preserve numeric precision.
 
 | Request | Input |
 | --- | --- |
-| `GET /admin/v1/designer/templates/{name}` | One of the eight fixed names above, no body. |
-| `POST /admin/v1/designer/validate` | A schema 1, 2 or 3 YAML or JSON document. |
+| `GET /admin/v1/designer/templates/{name}` | One of the names above, no body. |
+| `GET /admin/v1/designer/transforms` | No body. Returns an array of approved contracts with `id`, `input` and `output`. Defaults to `[]`. |
+| `POST /admin/v1/designer/validate` | A schema 1–5 YAML or JSON document. |
 | `POST /admin/v1/designer/openapi` | A local OpenAPI document for generating a schema 2 scenario. |
 
 The [loader limits](configuration.md#schema-1) apply. Input and exported document must each fit 1 MiB. Malformed UTF-8 or an unexpected GET body returns 400, an unknown operation 404, a wrong method 405 and excessive input 413. Unsupported fields, invalid documents and lossy conversions return 422 with `error: invalid_document` and a diagnostic `message`. Two concurrent validation jobs are permitted per server. Retry a 503 `designer_busy` after the active jobs finish. These operations never create instances, execute webhooks or consume simulation counters.

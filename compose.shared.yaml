@@ -1,6 +1,6 @@
 services:
   simulator:
-    image: ${BIS_IMAGE:-ghcr.io/pokethatwizard/business-integration-simulator:1.2.0}
+    image: ${BIS_IMAGE:-ghcr.io/pokethatwizard/business-integration-simulator:1.3.0}
     init: true
     read_only: true
     ports:

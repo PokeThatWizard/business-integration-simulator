@@ -34,6 +34,7 @@ pub(crate) type Collections = BTreeMap<String, BTreeMap<String, RecordText>>;
 #[derive(Clone, Default)]
 pub(crate) struct Records {
     pub expressions: bool,
+    pub transforms: Arc<crate::transforms::Bindings>,
     pub flow: Option<crate::workflow::Flow>,
     pub broker: Option<Box<crate::messaging::Broker>>,
     collections: BTreeMap<String, Collection>,
@@ -89,6 +90,7 @@ impl Records {
         }
         let mut data = Records {
             expressions: self.expressions,
+            transforms: self.transforms.clone(),
             sequence: saved.sequence,
             flow: self.flow.clone(),
             broker: self.broker.clone(),
