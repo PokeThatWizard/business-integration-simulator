@@ -14,6 +14,11 @@ pub enum Profile {
     Docs,
     /// Run a focused Rust test selection.
     Feature { name: Feature },
+    /// Select checks for local edits and optionally a branch diff.
+    Affected {
+        #[arg(long)]
+        base: Option<String>,
+    },
     /// Exercise all local suites except the reference-host benchmark.
     Regression,
     /// Add performance budgets. Never publishes anything.
@@ -29,6 +34,7 @@ impl Profile {
                 "feature {}",
                 name.to_possible_value().expect("feature value").get_name()
             ),
+            Profile::Affected { .. } => "affected".into(),
             other => format!("{other:?}").to_lowercase(),
         }
     }
@@ -115,7 +121,23 @@ fn feature(name: Feature) -> Suite {
     if !filter.is_empty() {
         args.push(filter);
     }
-    cargo("feature", &args)
+    let id = match name {
+        Config => "config",
+        Http => "http",
+        Openapi => "openapi",
+        Workflow => "workflow",
+        Messaging => "messaging",
+        Rules => "rules",
+        Transformations => "transformations",
+        Scripting => "scripting",
+        Projects => "projects",
+        Designer => "designer",
+        Dashboard => "dashboard",
+        Workspace => "workspace",
+        Shared => "shared",
+        Resilience => "resilience",
+    };
+    cargo(id, &args)
 }
 
 pub fn python() -> &'static str {
@@ -152,7 +174,11 @@ pub fn plan(profile: &Profile, root: &Path, version: &str) -> Vec<Suite> {
                 cargo("check", &["check", "--locked", "--all-targets"]),
             ];
         }
-        Profile::Feature { name } => return vec![feature(*name)],
+        Profile::Feature { name } => {
+            let mut selected = feature(*name);
+            selected.id = "feature";
+            return vec![selected];
+        }
         Profile::Docs => return vec![docs, build, examples],
         Profile::Failed => unreachable!("retry must resolve the previous profile first"),
         _ => (),
@@ -181,6 +207,7 @@ pub fn plan(profile: &Profile, root: &Path, version: &str) -> Vec<Suite> {
             &["test", "--manifest-path", manifest, "--locked"],
         ),
         Suite::new("docs-tests", py, &["-B", "scripts/test_docs.py"]),
+        Suite::new("graph-tests", py, &["-B", "scripts/test_graph.py"]),
         docs,
     ];
     if matches!(profile, Profile::Tooling) {
@@ -253,6 +280,11 @@ pub fn plan(profile: &Profile, root: &Path, version: &str) -> Vec<Suite> {
         )
         .needs("docker-build"),
     ]);
+    // A retry only selects known IDs. It never interprets saved arguments.
+    if matches!(profile, Profile::Affected { .. }) {
+        suites.push(cargo("check", &["check", "--locked", "--all-targets"]));
+        suites.extend(Feature::value_variants().iter().copied().map(feature));
+    }
     if matches!(profile, Profile::Release) {
         suites.push(
             Suite::new(

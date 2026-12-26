@@ -199,6 +199,12 @@ Performance checks should measure relevant workloads when a performance requirem
 
 ## 9. Development and teaching workflow
 
+### Context efficiency
+
+Read both governing documents in full at onboarding. For ongoing development, use [bounded context and impact analysis](docs/engineering.md#context-and-impact) to find relevant sections and source. Expand the budget when correctness, ambiguity or investigation requires more evidence. Confirm freshness after edits or branch changes. Prefer focused navigation and summaries before full logs. Reuse discoveries only while inputs remain current. Keep feature ownership and invariants reviewable. Optional graph results may suggest additional checks and can never remove required coverage.
+
+Each new engineering capability includes corresponding agent guidance, documentation and independent verification. Full regression before merge and release checks on the exact candidate remain mandatory.
+
 ### Version control and release traceability
 
 Use Git from the beginning of the project. Make focused, understandable commits that preserve implementation changes with their relevant tests, examples and documentation. Use feature branches when useful, keep the main branch in a verifiable state, and tag each verified release. Retain the source revision alongside deterministic failure reproductions so developers can reproduce the relevant implementation. Track dependency manifests and the application's lockfile; exclude local secrets and unnecessary generated artifacts according to a documented ignore policy.

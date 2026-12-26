@@ -1,0 +1,174 @@
+[
+  {
+    "name": "config",
+    "since": "v0.1",
+    "paths": ["src/config.rs", "tests/config.rs"],
+    "guide": "docs/configuration.md",
+    "depends": [],
+    "suites": ["config", "examples"],
+    "invariants": ["validation", "compatibility"],
+    "full": true
+  },
+  {
+    "name": "engine",
+    "since": "v0.1",
+    "paths": ["src/engine.rs", "src/actions.rs", "src/lib.rs"],
+    "guide": "docs/architecture.md",
+    "depends": ["config"],
+    "suites": ["rust-tests"],
+    "invariants": ["ordering", "rollback", "isolation"],
+    "full": true
+  },
+  {
+    "name": "http",
+    "since": "v0.1",
+    "paths": ["src/http.rs", "tests/http.rs"],
+    "guide": "docs/management-api.md",
+    "depends": ["engine", "rules"],
+    "suites": ["http"],
+    "invariants": ["ordering", "isolation", "access"],
+    "full": true
+  },
+  {
+    "name": "delivery",
+    "since": "v0.1",
+    "paths": ["src/main.rs", "tests/support/docker.rs"],
+    "guide": "docs/contributing.md",
+    "depends": ["config"],
+    "suites": ["docker-test", "package-browser"],
+    "invariants": ["compatibility"],
+    "full": true
+  },
+  {
+    "name": "instances",
+    "since": "v0.2",
+    "paths": ["src/instances.rs", "tests/support/managed.rs"],
+    "guide": "docs/management-api.md",
+    "depends": ["engine"],
+    "suites": ["http", "workspace"],
+    "invariants": ["isolation", "reset", "rollback"],
+    "full": true
+  },
+  {
+    "name": "workflow",
+    "since": "v0.3",
+    "paths": ["src/workflow.rs", "src/webhook.rs", "tests/support/workflow.rs"],
+    "guide": "docs/configuration.md",
+    "depends": ["instances"],
+    "suites": ["workflow"],
+    "invariants": ["clock", "reset", "access"],
+    "full": true
+  },
+  {
+    "name": "openapi",
+    "since": "v0.4",
+    "paths": ["src/openapi.rs", "src/schema.rs", "tests/openapi.rs", "tests/support/contract.rs"],
+    "guide": "docs/openapi.md",
+    "depends": ["config"],
+    "suites": ["openapi", "http", "examples"],
+    "invariants": ["validation", "compatibility"]
+  },
+  {
+    "name": "dashboard",
+    "since": "v0.5",
+    "paths": ["src/dashboard.html", "src/app.js", "src/style.css", "tests/dashboard.cjs", "tests/support/dashboard.rs"],
+    "guide": "docs/getting-started.md",
+    "depends": ["http"],
+    "suites": ["dashboard", "package-browser"],
+    "invariants": ["isolation", "access"]
+  },
+  {
+    "name": "designer",
+    "since": "v0.6",
+    "paths": ["src/designer.rs", "src/designer.html", "src/designer.js", "src/designer.css", "tests/designer.cjs", "tests/support/designer.rs"],
+    "guide": "docs/designer.md",
+    "depends": ["dashboard", "openapi", "projects"],
+    "suites": ["designer", "dashboard", "package-browser"],
+    "invariants": ["validation", "approval"]
+  },
+  {
+    "name": "workspace",
+    "since": "v0.7",
+    "paths": ["src/storage.rs", "src/catalog.rs", "tests/workspace.cjs", "tests/support/workspace.rs"],
+    "guide": "docs/workspace.md",
+    "depends": ["instances"],
+    "suites": ["workspace", "projects"],
+    "invariants": ["rollback", "isolation", "approval"],
+    "full": true
+  },
+  {
+    "name": "resilience",
+    "since": "v0.8",
+    "paths": ["src/verification.rs", "tests/support/resilience.rs"],
+    "guide": "docs/verification.md",
+    "depends": ["instances"],
+    "suites": ["resilience"],
+    "invariants": ["ordering", "isolation"]
+  },
+  {
+    "name": "shared",
+    "since": "v0.9",
+    "paths": ["src/access.rs", "src/access.js", "tests/shared.cjs", "tests/support/shared.rs"],
+    "guide": "docs/shared.md",
+    "depends": ["instances"],
+    "suites": ["shared", "package-browser"],
+    "invariants": ["access", "isolation"],
+    "full": true
+  },
+  {
+    "name": "operations",
+    "since": "v1.0",
+    "paths": ["src/diagnostics.rs", "src/maintenance.rs", "tests/support/stable.rs"],
+    "guide": "docs/operations.md",
+    "depends": ["workspace"],
+    "suites": ["workspace", "release-gates"],
+    "invariants": ["access", "compatibility"],
+    "full": true
+  },
+  {
+    "name": "messaging",
+    "since": "v1.1",
+    "paths": ["src/amqp.rs", "src/amqp_wire.rs", "src/messaging.rs", "tests/support/messaging.rs", "tests/messaging.cjs"],
+    "guide": "docs/messaging.md",
+    "depends": ["workflow", "rules"],
+    "suites": ["messaging", "amqp-lifecycle", "amqp-clients"],
+    "invariants": ["clock", "rollback", "isolation"]
+  },
+  {
+    "name": "rules",
+    "since": "v1.2",
+    "paths": ["src/decimal.rs", "src/expression.rs", "tests/support/rules.rs"],
+    "guide": "docs/business-rules.md",
+    "depends": ["engine", "transformations"],
+    "suites": ["rules"],
+    "invariants": ["rollback", "bounds"],
+    "full": true
+  },
+  {
+    "name": "transformations",
+    "since": "v1.3",
+    "paths": ["src/transforms.rs", "tests/support/transforms.rs"],
+    "guide": "docs/transformations.md",
+    "depends": ["scripting"],
+    "suites": ["transformations", "scripting"],
+    "invariants": ["approval", "rollback"]
+  },
+  {
+    "name": "scripting",
+    "since": "v1.4",
+    "paths": ["src/script.rs", "tests/support/scripts.rs"],
+    "guide": "docs/scripting.md",
+    "depends": [],
+    "suites": ["scripting"],
+    "invariants": ["approval", "bounds", "rollback"]
+  },
+  {
+    "name": "projects",
+    "since": "v1.5",
+    "paths": ["src/project.rs", "src/project_files.rs", "src/project_tests.rs", "src/replay.rs"],
+    "guide": "docs/projects.md",
+    "depends": ["workspace", "workflow", "transformations", "resilience"],
+    "suites": ["projects", "workspace", "package-browser", "docker-test"],
+    "invariants": ["approval", "clock", "bounds"]
+  }
+]

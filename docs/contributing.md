@@ -80,12 +80,13 @@ python -m venv local/graphify-venv
 .\local\graphify-venv\Scripts\python.exe -m pip install graphifyy==0.9.131
 $graph = '.\local\graphify-venv\Scripts\graphify.exe'
 & $graph --version
-& $graph extract . --code-only --no-label --no-viz
-& $graph query "dispatch decide" --budget 800
+cargo xtask graph status
+cargo xtask graph refresh
+cargo xtask graph query "dispatch decide" --budget 800
 ```
 
-On Unix use `local/graphify-venv/bin/python` and `local/graphify-venv/bin/graphify`. Codex follows the repository's [Rust Engineer instructions](../AGENTS.md) to use the CLI directly. This keeps local navigation independent of generated skills, global hooks and model backends.
+On Unix use `local/graphify-venv/bin/python` and `local/graphify-venv/bin/graphify`. Follow the [Rust Engineer instructions](../AGENTS.md) and [ENG-01.2 workflow](engineering.md#context-and-impact) to scope the CLI to tracked code. This keeps local navigation independent of generated skills, global hooks and model backends.
 
-Check [exclusions](../.graphifyignore) first. Use only public synthetic material. The [supported inputs](https://docs.graphify.com/open-source/features/languages) include YAML even in code-only mode. Verify query results in the source. The pilot located `dispatch` in src/http.rs and `decide` in src/engine.rs. It did not extract symbols for the re-export module src/lib.rs.
+The wrapper copies selected code to an isolated local directory. The [exclusions](../.graphifyignore) apply to direct root scans, which have broader inputs. Use only public synthetic material. The [supported inputs](https://docs.graphify.com/open-source/features/languages) include YAML even in code-only mode. Verify query results in the source. The pilot located `dispatch` in src/http.rs and `decide` in src/engine.rs. It did not extract symbols for the re-export module src/lib.rs.
 
-Repeat the local extraction after significant changes, branch changes or release review. Keep graphify-out/ disposable and ignored. Consult Markdown directly. Indexing documentation would require a separately reviewed model backend, input set and cost. See the [CLI reference](https://docs.graphify.com/open-source/configuration/cli).
+Check freshness after changes. Queries refresh the isolated index when needed unless you pass `--no-refresh`. Keep generated data under target/engineering/graph disposable and ignored. Consult Markdown directly. Indexing documentation would require a separately reviewed model backend, input set and cost. See the [CLI reference](https://docs.graphify.com/open-source/configuration/cli).

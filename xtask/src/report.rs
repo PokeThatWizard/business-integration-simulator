@@ -145,7 +145,7 @@ impl Report {
                 check.suite
             ));
             if let Some(n) = check.passed_tests {
-                text.push_str(&format!(" ({n} test{})", if n == 1 { "" } else { "s" }))
+                text.push_str(&format!(" ({n} passed)"))
             }
             if let Some(note) = &check.diagnostic {
                 text.push_str(&format!("  {note}"));
@@ -194,7 +194,10 @@ impl Report {
 fn test_count(path: &Path) -> io::Result<usize> {
     let mut total = 0;
     for line in BufReader::new(File::open(path)?).lines() {
-        if let Some(summary) = line?.strip_prefix("test result: ok. ")
+        let line = line?;
+        if let Some(summary) = line
+            .strip_prefix("test result: ok. ")
+            .or_else(|| line.strip_prefix("test result: FAILED. "))
             && let Some((count, _)) = summary.split_once(" passed;")
             && let Ok(n) = count.parse::<usize>()
         {
@@ -371,7 +374,7 @@ mod tests {
         fs::write(
             &file,
             format!(
-                "test result: ok. 2 passed; 0 failed;\ntest result: ok. 3 passed; 0 failed;\n{}end",
+                "test result: ok. 2 passed; 0 failed;\ntest result: FAILED. 3 passed; 1 failed;\n{}end",
                 "α".repeat(3000)
             ),
         )

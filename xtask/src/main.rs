@@ -1,5 +1,7 @@
 //! Local developer commands. No release credentials or remote writes.
+mod navigation;
 mod plan;
+mod registry;
 mod report;
 use clap::{Parser, Subcommand};
 use plan::Profile;
@@ -23,6 +25,15 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Action {
+    /// Summarize the project, a feature, current changes or a milestone.
+    Context(navigation::Context),
+    /// Analyze local changes, a feature, a path or a branch comparison.
+    Impact(navigation::Compare),
+    /// Navigate tracked code with optional local Graphify.
+    Graph {
+        #[command(subcommand)]
+        action: navigation::Graph,
+    },
     /// Show the working revision and last completed verification.
     Status,
     /// Probe local tools. Use --full for regression prerequisites.
@@ -181,6 +192,10 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
     std::env::set_current_dir(root)?;
     let dir = root.join("target/engineering");
     match args.command {
+        Action::Graph { action } => {
+            println!("{}", navigation::navigate(root, action)?);
+            return Ok(true);
+        }
         Action::Doctor { full } => return Ok(doctor(root, full)),
         Action::Report { format } => {
             let report = Report::latest(&dir)?;
@@ -198,6 +213,20 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
         .ok_or("missing BIS version")?
         .to_owned();
     let (head, dirty) = revision()?;
+    match args.command {
+        Action::Impact(compare) => {
+            println!("{}", navigation::impact(root, &version, compare)?);
+            return Ok(true);
+        }
+        Action::Context(context) => {
+            println!(
+                "{}",
+                navigation::context(root, &version, &head, dirty, context)?
+            );
+            return Ok(true);
+        }
+        _ => (),
+    }
     let Action::Verify { profile, format } = args.command else {
         println!(
             "BIS {version} | {head} | {}",
@@ -234,7 +263,23 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
         let plan = previous.retry_plan(plan::plan(&previous.profile, root, &version))?;
         (previous.profile, plan)
     } else {
-        let suites = plan::plan(&profile, root, &version);
+        let suites = if let Profile::Affected { base } = &profile {
+            let paths = registry::changed(root, base.as_deref())?;
+            match registry::Registry::load(root).and_then(|r| r.analyze(paths, None)) {
+                Ok(impact) => {
+                    if !impact.full.is_empty() {
+                        eprintln!("Full regression required. See cargo xtask impact for scope.");
+                    }
+                    impact.select(root, &version)
+                }
+                Err(e) => {
+                    eprintln!("Registry unavailable ({e}). Running full regression.");
+                    plan::plan(&Profile::Regression, root, &version)
+                }
+            }
+        } else {
+            plan::plan(&profile, root, &version)
+        };
         (profile, suites)
     };
     let run = SystemTime::now()

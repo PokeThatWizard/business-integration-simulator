@@ -86,7 +86,7 @@ Declare one or more `input name type` lines first. Each subsequent `let name = e
 
 ## Pinning and isolation
 
-Register up to 16 files with separate `--script FILE` flags. Registration is the operator's approval. Review source before granting it. Only commands on the host can register a file. The [designer](designer.md) lists approved interfaces and pins. The JSON download contains the scenario alone. [Portable projects](projects.md) include declared sources and require independent approval at execution. Copy the script separately under the suggested filename or change the launch command to its actual path.
+Register up to 16 files with separate `--script FILE` flags. With single-file startup, `--script` grants operator approval for the reviewed source. During project import, BIS registers sources privately to check compatibility. Execution still requires separate local approval. The [designer](designer.md) lists approved interfaces and pins. The JSON download contains the scenario alone. [Portable projects](projects.md) include declared sources and require independent approval at execution. Copy the script separately under the suggested filename or change the launch command to its actual path.
 
 The pin is `name@version:` followed by the lowercase SHA-256 digest of the UTF-8 source with CRLF normalized to LF. Comments and the final newline count. A digest identifies content and grants no permission. Files are read once. Changes on disk have no effect on a running process.
 

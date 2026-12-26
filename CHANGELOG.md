@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added [ENG-01.2](docs/engineering.md#context-and-impact) with a feature and invariant index, compact context, Git impact analysis, affected verification and optional Graphify navigation. Updated developer guidance and regression checks.
+
 - Added [ENG-01.1 developer verification](docs/engineering.md) with local environment checks, focused and complete profiles, compact reports, failed-suite retries and documentation checks. No change to the BIS executable.
 
 ## [1.5.0](docs/releases/v1.5.0.md) — 2026-12-25

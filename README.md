@@ -350,7 +350,7 @@ curl -i -H "X-Test-Case: outage" "http://127.0.0.1:8080/reports/R-001?outcome=ac
 
 ## Developer checks
 
-From the source checkout run `cargo xtask verify quick` for formatting and compilation, or `cargo xtask verify feature projects` for portable reporting tests. See [engineering checks](docs/engineering.md) for compact reports, targeted retries and full verification.
+Use `cargo xtask context` for a source overview and `cargo xtask impact` to preview affected checks. Run `cargo xtask verify affected` for local edits. From the source checkout run `cargo xtask verify quick` for formatting and compilation, or `cargo xtask verify feature projects` for portable reporting tests. See [engineering checks](docs/engineering.md) for compact reports, targeted retries and full verification.
 
 ## References
 
