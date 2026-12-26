@@ -99,6 +99,8 @@ These are progressively implemented invariants. Each becomes a release requireme
 
 ## 6. Layered verification
 
+Keep new checks independently runnable without an agent. For local work, use the [engineering profiles](docs/engineering.md#daily-use). Keep successful output compact, detailed evidence local and failures reproducible. A retry or focused result covers only the work it ran. Missing prerequisites block dependent checks. Preserve full regression and release verification for the exact revision.
+
 Use complementary tests rather than relying on any single testing technique.
 
 | Layer | What it establishes |
@@ -196,6 +198,12 @@ Every release runs the applicable earlier regression suite in addition to its ne
 Performance checks should measure relevant workloads when a performance requirement or bottleneck is identified; do not make unsupported performance claims.
 
 ## 9. Development and teaching workflow
+
+### Context efficiency
+
+Read both governing documents in full at onboarding. For ongoing development, use [bounded context and impact analysis](docs/engineering.md#context-and-impact) to find relevant sections and source. Expand the budget when correctness, ambiguity or investigation requires more evidence. Confirm freshness after edits or branch changes. Prefer focused navigation and summaries before full logs. Reuse discoveries only while inputs remain current. Keep feature ownership and invariants reviewable. Optional graph results may suggest additional checks and can never remove required coverage.
+
+Each new engineering capability includes corresponding agent guidance, documentation and independent verification. Full regression before merge and release checks on the exact candidate remain mandatory.
 
 ### Version control and release traceability
 

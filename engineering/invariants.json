@@ -1,0 +1,52 @@
+[
+  {
+    "name": "ordering",
+    "rule": "Matching uses priority and declaration order.",
+    "source": "docs/configuration.md"
+  },
+  {
+    "name": "rollback",
+    "rule": "Failure discards staged effects, IDs and scheduled work.",
+    "source": "docs/architecture.md"
+  },
+  {
+    "name": "isolation",
+    "rule": "Records and queues stay within their instance.",
+    "source": "ENGINEERING_STRATEGY.md"
+  },
+  {
+    "name": "reset",
+    "rule": "Earlier generations cannot mutate a reset instance.",
+    "source": "ENGINEERING_STRATEGY.md"
+  },
+  {
+    "name": "clock",
+    "rule": "Virtual time advances only through ordered controls.",
+    "source": "docs/management-api.md"
+  },
+  {
+    "name": "validation",
+    "rule": "Reject invalid configurations before execution.",
+    "source": "docs/configuration.md"
+  },
+  {
+    "name": "compatibility",
+    "rule": "Preserve documented 1.x contracts and earlier schemas.",
+    "source": "docs/compatibility.md"
+  },
+  {
+    "name": "access",
+    "rule": "Check authority before access. Omit credentials from history.",
+    "source": "docs/shared.md"
+  },
+  {
+    "name": "approval",
+    "rule": "Recheck exact operator approvals at execution and recovery.",
+    "source": "docs/scripting.md"
+  },
+  {
+    "name": "bounds",
+    "rule": "Keep input, evaluation and resource consumption bounded.",
+    "source": "ENGINEERING_STRATEGY.md"
+  }
+]

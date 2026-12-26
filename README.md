@@ -348,6 +348,10 @@ curl -i -H "X-Test-Case: outage" "http://127.0.0.1:8080/reports/R-001?outcome=ac
 
 [The scenario](examples/reporting.yaml) is stateless. Polling before submission works. Repeating an identical poll never advances the receipt. The selectors are test inputs, and the payloads are invented.
 
+## Developer checks
+
+Use `cargo xtask context` for a source overview and `cargo xtask impact` to preview affected checks. Run `cargo xtask verify affected` for local edits. From the source checkout run `cargo xtask verify quick` for formatting and compilation, or `cargo xtask verify feature projects` for portable reporting tests. See [engineering checks](docs/engineering.md) for compact reports, targeted retries and full verification.
+
 ## References
 
 - [Configuration and HTTP behavior](docs/configuration.md)

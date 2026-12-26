@@ -1,0 +1,9 @@
+{
+  "orientation": 1500,
+  "feature": 2000,
+  "graph": 800,
+  "impact": 1000,
+  "success": 500,
+  "failure": 3000,
+  "architecture": 5000
+}

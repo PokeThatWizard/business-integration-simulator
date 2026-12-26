@@ -246,6 +246,8 @@ The current release is [v1.5.0](docs/releases/v1.5.0.md). The Cargo package is `
 | v1.4 | [Sandboxed scripts](docs/scripting.md) | Test client rules without rebuilding BIS. Pin exact source, enforce typed inputs and bounded execution, and replay fee schedules after recovery. |
 | v1.5 | [Portable projects](docs/projects.md) | Validate, transfer and replay a complete project offline using locked resources. Keep operator policy and secrets outside the archive. |
 
+The [engineering roadmap](docs/engineering.md) tracks developer tooling separately. ENG-01.1 adds local verification commands. ENG-01.2 indexes feature ownership, dependencies and invariants for bounded navigation and conservative development checks. Neither changes the product version, protocol scope or release approvals.
+
 ### Planned milestones
 
 The agreed sequence prioritizes authoring and portable replay before additional protocols and independently compiled plugins. Detailed design remains open for each milestone. The [expanded roadmap](docs/roadmap.md) records reporting examples, trade-offs, candidate improvements and acceptance checks. Resolve the [open decisions](#9-decisions-still-open) as each milestone starts. The [engineering strategy](ENGINEERING_STRATEGY.md#8-progressive-rollout-and-release-checks) defines how to verify each increment.
